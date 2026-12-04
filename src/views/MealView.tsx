@@ -2,16 +2,20 @@ import { useEffect, useState } from 'preact/hooks';
 import { Icon } from '../components/Icon';
 import { MealEditor } from '../components/MealEditor';
 import { mealTitle } from '../components/MealRow';
-import { timeOf, todayKey } from '../lib/dates';
+import { eatAgainRequest, openAddSheet } from '../lib/addSheet';
+import { dayTitle, shortDate, todayKey } from '../lib/dates';
 import { deleteMeal, getMeal, saveMeal } from '../lib/db';
-import { newId } from '../lib/id';
-import { mealTypeForTime } from '../lib/nutrition';
 import { hrefs, navigate } from '../lib/router';
 import type { Meal, MealDraft } from '../lib/types';
 
 function toDraft(m: Meal): MealDraft {
   const { id: _id, createdAt: _c, updatedAt: _u, ...draft } = m;
   return draft;
+}
+
+/** "Zjedzone: wczoraj, 3.12 · 18:55" */
+export function eatenLabel(meal: Pick<Meal, 'date' | 'time'>): string {
+  return `Zjedzone: ${dayTitle(meal.date).toLowerCase()}, ${shortDate(meal.date)} · ${meal.time}`;
 }
 
 function dayHref(date: string): string {
@@ -59,22 +63,9 @@ export function MealView({ id }: { id: string }) {
     navigate(dayHref(edit.date), { replace: true });
   };
 
-  const eatAgain = async () => {
-    const now = new Date();
-    const stamp = now.toISOString();
-    const source = toDraft(meal);
-    await saveMeal({
-      ...source,
-      items: source.items.map((i) => ({ ...i, id: newId() })),
-      id: newId(),
-      date: todayKey(now),
-      time: timeOf(now),
-      type: mealTypeForTime(now.getHours(), now.getMinutes()),
-      createdAt: stamp,
-      updatedAt: stamp,
-    });
-    navigate(hrefs.today(), { replace: true });
-  };
+  const isPast = meal.date < todayKey();
+  // Opens the quick add sheet for today, with the count and portion to check before saving.
+  const eatAgain = () => openAddSheet(eatAgainRequest(meal, mealTitle(meal), eatenLabel(meal)));
 
   const remove = async () => {
     if (!window.confirm('Usunąć ten posiłek?')) return;
@@ -108,7 +99,7 @@ export function MealView({ id }: { id: string }) {
         <div class="grid-2">
           <button type="button" class="btn btn-ghost" onClick={eatAgain}>
             <Icon name="repeat" size={20} />
-            Zjedz ponownie
+            {isPast ? 'Zjedz dziś' : 'Zjedz ponownie'}
           </button>
           <button type="button" class="btn btn-danger" onClick={remove}>
             <Icon name="trash" size={20} />

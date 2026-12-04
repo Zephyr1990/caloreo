@@ -2,7 +2,7 @@ import { signal } from '@preact/signals';
 import { timeOf, todayKey } from './dates';
 import { suggestionItems, type Suggestion } from './frequent';
 import { newId } from './id';
-import { mealTypeForTime } from './nutrition';
+import { mealTypeForTime, TYPICAL_TIME } from './nutrition';
 import type { FoodItem, MealDraft, MealType } from './types';
 
 export interface DraftPhoto {
@@ -30,19 +30,24 @@ export interface AddDraft {
   time: string;
   meal: MealDraft | null;
   error: string | null;
+  /** Items a correction changed, offered for "Moje produkty" ("Zapamiętać?"). */
+  remember: FoodItem[];
 }
 
+/** Today: now. Another day: a usual time for the meal type, not the current clock. */
 export function freshDraft(date: string = todayKey(), now: Date = new Date()): AddDraft {
+  const type = mealTypeForTime(now.getHours(), now.getMinutes());
   return {
     phase: 'compose',
     description: '',
     photos: [],
     picked: [],
-    type: mealTypeForTime(now.getHours(), now.getMinutes()),
+    type,
     date,
-    time: timeOf(now),
+    time: date === todayKey(now) ? timeOf(now) : TYPICAL_TIME[type],
     meal: null,
     error: null,
+    remember: [],
   };
 }
 
@@ -50,6 +55,17 @@ export const addDraft = signal<AddDraft>(freshDraft());
 
 export function patchDraft(patch: Partial<AddDraft>): void {
   addDraft.value = { ...addDraft.value, ...patch };
+}
+
+/** Changes the meal type; on another day than today the time follows the type's usual time. */
+export function setDraftType(type: MealType, now: Date = new Date()): void {
+  const d = addDraft.value;
+  patchDraft(d.date === todayKey(now) ? { type } : { type, time: TYPICAL_TIME[type] });
+}
+
+/** Moves the new meal to today, at the current time. */
+export function moveDraftToToday(now: Date = new Date()): void {
+  patchDraft({ date: todayKey(now), time: timeOf(now) });
 }
 
 /** Starts a new meal on the given day. */
@@ -100,13 +116,12 @@ export function frequentMealFromDraft(d: AddDraft): MealDraft {
   };
 }
 
-/** Starts a new meal from one suggestion and goes straight to the review step. */
-export function startFromSuggestion(date: string, s: PickedFood): void {
-  const d: AddDraft = { ...freshDraft(date), picked: [s] };
-  addDraft.value = { ...d, phase: 'review', meal: frequentMealFromDraft(d) };
-}
-
 export function togglePicked(s: PickedFood): void {
   const picked = addDraft.value.picked;
   patchDraft({ picked: picked.some((p) => p.key === s.key) ? picked.filter((p) => p.key !== s.key) : [...picked, s] });
+}
+
+/** Opens the review step with a ready meal (e.g. from the quick add sheet), for editing before saving. */
+export function startReview(meal: MealDraft): void {
+  addDraft.value = { ...freshDraft(meal.date), type: meal.type, time: meal.time, phase: 'review', meal };
 }

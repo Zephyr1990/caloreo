@@ -9,10 +9,11 @@ export function mealTitle(meal: Pick<Meal, 'name' | 'items' | 'type'>): string {
   return names.length ? names.join(', ') : mealTypeLabel(meal.type);
 }
 
-export function MealRow({ meal }: { meal: Meal }) {
+/** A meal in a day's list. `onEatToday` adds a "Zjedz dziś" button (on past days). */
+export function MealRow({ meal, onEatToday }: { meal: Meal; onEatToday?: () => void }) {
   const kcal = sumItems(meal.items).kcal;
-  return (
-    <a class="meal-row" href={hrefs.meal(meal.id)}>
+  const row = (
+    <a class="meal-row" href={hrefs.meal(meal.id)} style={onEatToday ? { flex: 1, minWidth: 0 } : undefined}>
       <span class="thumb">
         {meal.thumbnail ? (
           <img src={meal.thumbnail} alt="" />
@@ -32,5 +33,15 @@ export function MealRow({ meal }: { meal: Meal }) {
         <span>kcal</span>
       </span>
     </a>
+  );
+  if (!onEatToday) return row;
+  return (
+    <div class="meal-row-wrap">
+      {row}
+      <button type="button" class="eat-today" aria-label={`Zjedz dziś: ${mealTitle(meal)}`} onClick={onEatToday}>
+        <Icon name="repeat" size={18} />
+        Zjedz dziś
+      </button>
+    </div>
   );
 }

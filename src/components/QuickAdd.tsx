@@ -1,8 +1,9 @@
-import { timeOf } from '../lib/dates';
-import { startFromSuggestion, type PickedFood } from '../lib/draft';
-import type { Suggestion } from '../lib/frequent';
+import { openAddSheet } from '../lib/addSheet';
+import { shortDate, timeOf } from '../lib/dates';
+import type { PickedFood } from '../lib/draft';
+import { FREQUENT_WINDOW_DAYS, type Suggestion } from '../lib/frequent';
 import { formatGrams, formatNumber } from '../lib/nutrition';
-import { hrefs, navigate } from '../lib/router';
+import { hrefs } from '../lib/router';
 import { useFrequent } from '../lib/useFrequent';
 import { Icon } from './Icon';
 
@@ -17,9 +18,9 @@ export function itemsLabel(n: number): string {
   return `${n} składników`;
 }
 
-/** "200 g" for a food, "posiłek · 3 składniki" for a whole meal. */
-export function suggestionDetail(s: Pick<Suggestion, 'kind' | 'items'>): string {
-  if (s.kind === 'meal') return `posiłek · ${itemsLabel(s.items.length)}`;
+/** "200 g" for a food, "posiłek · 3 składniki" or "posiłek · 2 wersje" for a whole meal. */
+export function suggestionDetail(s: Pick<Suggestion, 'kind' | 'items' | 'versions'>): string {
+  if (s.kind === 'meal') return `posiłek · ${s.versions.length > 1 ? `${s.versions.length} wersje` : itemsLabel(s.items.length)}`;
   const item = s.items[0];
   return item.portion.trim() || `${formatGrams(item.grams)} g`;
 }
@@ -28,10 +29,15 @@ export function toPicked({ key, kind, title, items, kcal }: Suggestion): PickedF
   return { key, kind, title, items, kcal };
 }
 
-/** Opens the review step with the suggestion, so the portion can be checked before saving. */
+/** Opens the quick add sheet for a suggestion: version, count and portion, without AI. */
 export function openSuggestion(date: string, s: Suggestion): void {
-  startFromSuggestion(date, toPicked(s));
-  navigate(hrefs.add());
+  openAddSheet({
+    title: s.title,
+    subtitle: `${s.count} razy w ${FREQUENT_WINDOW_DAYS} dniach · ostatnio ${shortDate(s.lastDate)}`,
+    versions: s.versions.map((v) => ({ label: v.label, items: v.items })),
+    base: { source: 'frequent', description: '', notes: '', confidence: null, model: null, thumbnail: null },
+    date,
+  });
 }
 
 /** "Szybko dodaj": what the user usually eats at this time of day. Hidden when nothing repeats yet. */

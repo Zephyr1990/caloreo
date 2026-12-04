@@ -1,15 +1,28 @@
 import { z } from 'zod';
 import { body, parseBody, updateBody, type BodySettings } from './body';
-import { allActivity, allMeals, allWeights, saveBodyData, saveMeals } from './db';
+import {
+  allActivity,
+  allCounterData,
+  allDayGoals,
+  allMeals,
+  allProducts,
+  allWeights,
+  saveBodyData,
+  saveCounterData,
+  saveDayGoals,
+  saveMeals,
+  saveProducts,
+} from './db';
 import { todayKey } from './dates';
 import { MODELS, settings, updateSettings, type ModelId } from './settings';
-import type { ActivityEntry, Meal, WeightEntry } from './types';
+import type { ActivityEntry, Counter, CounterDay, CounterEntry, DayGoal, Meal, Product, WeightEntry } from './types';
 
 /**
  * 1: meals and settings. 2: also weigh-ins, activity, profile and weight plan.
  * 3: meals added from frequent suggestions and the hidden suggestions.
+ * 4: day goals, "Moje produkty" and counters (with their daily entries and day notes).
  */
-export const BACKUP_VERSION = 3;
+export const BACKUP_VERSION = 4;
 
 const ItemSchema = z.object({
   id: z.string(),
@@ -52,6 +65,52 @@ const ActivitySchema = z.object({
   updatedAt: z.string(),
 });
 
+const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+const DayGoalSchema = z.object({
+  date: DATE,
+  kcal: z.number(),
+  source: z.enum(['plan', 'manual']),
+  savedAt: z.string(),
+});
+
+const ProductSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  portion: z.string(),
+  grams: z.number().nullable(),
+  kcal: z.number().nullable(),
+  updatedAt: z.string(),
+});
+
+const CounterSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  unit: z.string(),
+  color: z.string(),
+  order: z.number(),
+  limit: z
+    .object({ kind: z.enum(['max', 'min']), amount: z.number(), period: z.enum(['day', 'week', 'month']) })
+    .nullable(),
+  start: z.object({ value: z.number(), date: DATE }).nullable(),
+  since: DATE,
+  archived: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+const CounterEntrySchema = z.object({
+  id: z.string(),
+  counterId: z.string(),
+  date: DATE,
+  value: z.number(),
+  taps: z.array(z.string()),
+  source: z.enum(['entry', 'tap', 'import']),
+  updatedAt: z.string(),
+});
+
+const CounterDaySchema = z.object({ date: DATE, note: z.string(), updatedAt: z.string() });
+
 const BackupSchema = z.object({
   app: z.literal('caloreo'),
   version: z.number(),
@@ -67,6 +126,11 @@ const BackupSchema = z.object({
   weights: z.array(WeightSchema).optional(),
   activity: z.array(ActivitySchema).optional(),
   body: z.unknown().optional(),
+  dayGoals: z.array(DayGoalSchema).optional(),
+  products: z.array(ProductSchema).optional(),
+  counters: z.array(CounterSchema).optional(),
+  counterEntries: z.array(CounterEntrySchema).optional(),
+  counterDays: z.array(CounterDaySchema).optional(),
 });
 
 export interface Backup {
@@ -76,6 +140,11 @@ export interface Backup {
   /** null for version 1 backups, which had no profile or plan. */
   body: BodySettings | null;
   settings: { model?: ModelId; dailyGoal?: number; hiddenFrequent?: string[] };
+  dayGoals: DayGoal[];
+  products: Product[];
+  counters: Counter[];
+  counterEntries: CounterEntry[];
+  counterDays: CounterDay[];
 }
 
 export interface BackupData {
@@ -83,6 +152,11 @@ export interface BackupData {
   weights?: readonly WeightEntry[];
   activity?: readonly ActivityEntry[];
   body?: BodySettings;
+  dayGoals?: readonly DayGoal[];
+  products?: readonly Product[];
+  counters?: readonly Counter[];
+  counterEntries?: readonly CounterEntry[];
+  counterDays?: readonly CounterDay[];
 }
 
 export class BackupError extends Error {}
@@ -103,6 +177,11 @@ export function buildBackup(
       weights: data.weights ?? [],
       activity: data.activity ?? [],
       body: data.body ?? null,
+      dayGoals: data.dayGoals ?? [],
+      products: data.products ?? [],
+      counters: data.counters ?? [],
+      counterEntries: data.counterEntries ?? [],
+      counterDays: data.counterDays ?? [],
     },
     null,
     1,
@@ -134,6 +213,11 @@ export function parseBackup(text: string): Backup {
       dailyGoal: s.dailyGoal,
       hiddenFrequent: s.hiddenFrequent,
     },
+    dayGoals: result.data.dayGoals ?? [],
+    products: result.data.products ?? [],
+    counters: result.data.counters ?? [],
+    counterEntries: result.data.counterEntries ?? [],
+    counterDays: result.data.counterDays ?? [],
   };
 }
 
@@ -143,8 +227,28 @@ export function backupFileName(date: string = todayKey()): string {
 
 /** Saves a backup file. On iPhone this opens the share sheet ("Zachowaj w Plikach"). */
 export async function exportBackup(): Promise<'shared' | 'downloaded' | 'cancelled'> {
-  const [meals, weights, activity] = await Promise.all([allMeals(), allWeights(), allActivity()]);
-  const text = buildBackup({ meals, weights, activity, body: body.value }, settings.value);
+  const [meals, weights, activity, dayGoals, products, counterData] = await Promise.all([
+    allMeals(),
+    allWeights(),
+    allActivity(),
+    allDayGoals(),
+    allProducts(),
+    allCounterData(),
+  ]);
+  const text = buildBackup(
+    {
+      meals,
+      weights,
+      activity,
+      body: body.value,
+      dayGoals,
+      products,
+      counters: counterData.counters,
+      counterEntries: counterData.entries,
+      counterDays: counterData.days,
+    },
+    settings.value,
+  );
   const name = backupFileName();
   const file = new File([text], name, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
@@ -167,11 +271,34 @@ export async function exportBackup(): Promise<'shared' | 'downloaded' | 'cancell
   return 'downloaded';
 }
 
-/** Adds the meals from a backup; meals with the same id are replaced. Returns how many were imported. */
-export async function importBackup(file: Blob): Promise<number> {
+export interface ImportSummary {
+  meals: number;
+  counters: number;
+  counterEntries: number;
+  products: number;
+}
+
+/** "posiłki: 3, liczniki: 6 (2 022 dni)" */
+export function importSummaryText(s: ImportSummary): string {
+  const parts = [`posiłki: ${s.meals}`];
+  if (s.counters) parts.push(`liczniki: ${s.counters} (wpisy: ${s.counterEntries})`);
+  if (s.products) parts.push(`moje produkty: ${s.products}`);
+  return `Zaimportowano ${parts.join(', ')}.`;
+}
+
+/**
+ * Adds everything from a backup; records with the same id (or date) are replaced, nothing is removed.
+ * A file with only counters therefore leaves meals and weight alone.
+ */
+export async function importBackup(file: Blob): Promise<ImportSummary> {
   const backup = parseBackup(await file.text());
   await saveMeals(backup.meals);
   await saveBodyData(backup.weights, backup.activity);
+  if (backup.dayGoals.length) await saveDayGoals(backup.dayGoals);
+  if (backup.products.length) await saveProducts(backup.products);
+  if (backup.counters.length || backup.counterEntries.length || backup.counterDays.length) {
+    await saveCounterData({ counters: backup.counters, entries: backup.counterEntries, days: backup.counterDays });
+  }
   if (backup.body) updateBody(backup.body);
   const patch: Parameters<typeof updateSettings>[0] = {};
   if (backup.settings.model) patch.model = backup.settings.model;
@@ -180,5 +307,10 @@ export async function importBackup(file: Blob): Promise<number> {
     patch.hiddenFrequent = [...settings.value.hiddenFrequent, ...backup.settings.hiddenFrequent];
   }
   updateSettings(patch);
-  return backup.meals.length;
+  return {
+    meals: backup.meals.length,
+    counters: backup.counters.length,
+    counterEntries: backup.counterEntries.length,
+    products: backup.products.length,
+  };
 }

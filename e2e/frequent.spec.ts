@@ -15,7 +15,7 @@ const cappuccino = (daysAgo: number, time = '08:00') => ({
 });
 const banana = (daysAgo: number, time = '11:00') => ({ id: `b${daysAgo}`, name: 'Banan', daysAgo, time, kcal: 105, type: 'second_breakfast' });
 
-test('a food eaten 3 times shows in quick add and opens a preview before saving', async ({ page }) => {
+test('a food eaten 3 times shows in quick add and opens a sheet with count and portion', async ({ page }) => {
   await page.goto('./');
   const now = await nowInPage(page);
   await seedMeals(page, [
@@ -30,8 +30,13 @@ test('a food eaten 3 times shows in quick add and opens a preview before saving'
   await expect(quick).not.toContainText('Serek wiejski');
 
   await quick.getByRole('button', { name: /Cappuccino/ }).click();
-  await expect(page.getByRole('heading', { name: 'Sprawdź i zapisz' })).toBeVisible();
-  await page.getByRole('button', { name: /Zapisz posiłek · 110 kcal/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Cappuccino' });
+  await expect(sheet).toContainText('3 razy w 60 dniach');
+  await sheet.getByRole('button', { name: 'Więcej' }).click();
+  await expect(sheet.getByRole('button', { name: 'Dodaj · 220 kcal' })).toBeVisible();
+  await sheet.getByRole('button', { name: '50%', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Dodaj · 110 kcal' }).click();
+  await expect(sheet).toHaveCount(0);
 
   await expect(page.getByRole('heading', { name: 'Dziś' })).toBeVisible();
   const row = page.getByRole('link', { name: /Cappuccino/ });
@@ -68,15 +73,16 @@ test('frequent foods can be picked for a new meal and combined with an AI estima
   await page.getByRole('button', { name: 'Wpisz posiłek ręcznie' }).click();
   await page.getByRole('button', { name: 'Śniadanie', exact: true }).click();
   const picker = page.getByRole('region', { name: 'Częste przy śniadaniu' });
-  await expect(picker.getByRole('button', { name: 'Owsianka z bananem · 405' })).toBeVisible();
-  await picker.getByRole('button', { name: 'Banan · 105' }).click();
-  await expect(picker).toContainText('Wybrane: 1 · 105 kcal');
-  await expect(page.getByRole('button', { name: 'Dalej z wybranymi · 105 kcal' })).toBeVisible();
+  // Whole meals only: the banana inside the porridge is not offered on its own.
+  await expect(picker.getByRole('button', { name: 'Banan · 105' })).toHaveCount(0);
+  await picker.getByRole('button', { name: 'Owsianka z bananem · 405' }).click();
+  await expect(picker).toContainText('Wybrane: 1 · 405 kcal');
+  await expect(page.getByRole('button', { name: 'Dalej z wybranymi · 405 kcal' })).toBeVisible();
 
   await page.getByLabel('Coś jeszcze? (mów lub pisz)').fill('jajecznica z 2 jaj');
   await page.getByRole('button', { name: 'Policz kalorie' }).click();
   await expect(page.getByRole('heading', { name: 'Sprawdź i zapisz' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Zapisz posiłek · 305 kcal/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Zapisz posiłek · 605 kcal/ })).toBeVisible();
 
   const text = (bodies[0] as { messages: { content: { text?: string }[] }[] }).messages[0].content.at(-1)?.text ?? '';
   expect(text).toContain('Nazwy produktów, których użytkownik już używa:');
@@ -121,6 +127,8 @@ test('the full list can hide and restore a suggestion', async ({ page }) => {
   await expect(products).toContainText('Cappuccino');
 
   await page.getByRole('button', { name: 'Dodaj: Banan' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Banan' });
+  await sheet.getByRole('button', { name: 'Edytuj składniki' }).click();
   await expect(page.getByRole('heading', { name: 'Sprawdź i zapisz' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Zapisz posiłek · 105 kcal/ })).toBeVisible();
 });

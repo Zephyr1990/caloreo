@@ -130,3 +130,32 @@ export function formatKgDelta(n: number): string {
   if (v === 0) return '0,0';
   return `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1).replace('.', ',')}`;
 }
+
+/** A usual time for each meal type, for meals added to another day. */
+export const TYPICAL_TIME: Record<MealType, string> = {
+  breakfast: '08:00',
+  second_breakfast: '11:00',
+  lunch: '14:00',
+  afternoon_snack: '16:30',
+  dinner: '19:00',
+  snack: '21:00',
+};
+
+/**
+ * Items for `count` servings at `percent` of the usual portion. Calories, macros and grams scale;
+ * the portion text says how it was changed.
+ */
+export function servingItems(items: readonly FoodItem[], count: number, percent: number): FoodItem[] {
+  const f = count * (percent / 100);
+  if (Math.abs(f - 1) < 1e-9) return items.map((i) => ({ ...i }));
+  const note = [count !== 1 ? `${count} ×` : '', percent !== 100 ? `${percent}%` : ''].filter(Boolean).join(' ');
+  return items.map((i) => ({
+    ...i,
+    portion: i.portion.trim() ? `${i.portion.trim()} · ${note}` : note,
+    grams: i.grams * f,
+    kcal: i.kcal * f,
+    protein: i.protein * f,
+    fat: i.fat * f,
+    carbs: i.carbs * f,
+  }));
+}

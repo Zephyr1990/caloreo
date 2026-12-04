@@ -576,3 +576,109 @@ export function planFit(balance: number, planDelta: number, tolerance: number = 
   if (Math.abs(done - needed) <= tolerance) return 'on';
   return done > needed ? 'more' : 'less';
 }
+
+/** When a running plan stops being realistic (thresholds agreed with the user). */
+export const REALITY = {
+  /** Eating this many kcal over the day goals on average... */
+  overKcal: 300,
+  /** ...over the last N finished days... */
+  overDays: 7,
+  /** ...with meals logged on at least this many of them. */
+  minLoggedDays: 5,
+  /** The deficit (or surplus) needed now is this many times the one at the plan start. */
+  growth: 1.5,
+  /** No weigh-in for more than this many days: the plan works from an old weight. */
+  weighInDays: 7,
+  /** Daily deficit (or surplus) the proposals use, unless the plan started with a smaller one. */
+  comfortableDelta: 300,
+} as const;
+
+export type RealityReason = 'over' | 'growth' | 'clamped';
+
+export interface RealityOption {
+  id: 'later' | 'smaller' | 'keep';
+  targetWeight: number;
+  targetDate: string;
+  /** Deficit (positive) or surplus (negative) per day with this option. */
+  dailyDelta: number;
+  dailyTarget: number;
+}
+
+export interface RealityCheck {
+  reasons: RealityReason[];
+  /** The last weigh-in is older than REALITY.weighInDays (or missing). */
+  staleWeighIn: boolean;
+  /** Average eaten and goal over the logged days of the last REALITY.overDays days. */
+  avgEaten: number | null;
+  avgGoal: number | null;
+  loggedDays: number;
+  /** Daily deficit (positive) or surplus at the plan start and needed now (before limits). */
+  startDelta: number;
+  neededDelta: number;
+  options: RealityOption[];
+}
+
+/** Daily deficit (positive) or surplus (negative) the plan asked for when it was set. */
+export function planStartDelta(plan: WeightPlan): number {
+  return ((plan.startWeight - plan.targetWeight) * KCAL_PER_KG) / Math.max(1, daysBetween(plan.startDate, plan.targetDate));
+}
+
+/**
+ * Checks whether a running plan is still realistic and, when it is not, proposes a later date, a
+ * smaller change or keeping the plan. `days` are finished days with their eaten calories and goals.
+ * Returns null when there is nothing to say.
+ */
+export function checkReality(input: {
+  profile: Profile;
+  status: PlanStatus;
+  days: readonly { date: string; eaten: number; goal: number }[];
+  today: string;
+}): RealityCheck | null {
+  const { profile, status, today } = input;
+  const ev = status.evaluation;
+  if (status.state !== 'active' || ev.mode === 'maintain') return null;
+  const plan = status.plan;
+  const sign = ev.mode === 'loss' ? 1 : -1;
+
+  const from = addDays(today, -REALITY.overDays);
+  const logged = input.days.filter((d) => d.date >= from && d.date < today && d.eaten > 0);
+  const avgEaten = logged.length ? logged.reduce((s, d) => s + d.eaten, 0) / logged.length : null;
+  const avgGoal = logged.length ? logged.reduce((s, d) => s + d.goal, 0) / logged.length : null;
+  const startDelta = planStartDelta(plan);
+  const neededDelta = ev.dailyDelta;
+
+  const reasons: RealityReason[] = [];
+  if (logged.length >= REALITY.minLoggedDays && avgEaten !== null && avgGoal !== null && avgEaten - avgGoal > REALITY.overKcal) {
+    reasons.push('over');
+  }
+  if (Math.abs(startDelta) > 0 && Math.abs(neededDelta) > REALITY.growth * Math.abs(startDelta) + EPS) reasons.push('growth');
+  if (status.clamped) reasons.push('clamped');
+  const staleWeighIn = !status.lastWeighDate || daysBetween(status.lastWeighDate, today) > REALITY.weighInDays;
+  if (reasons.length === 0 && !staleWeighIn) return null;
+
+  const max = Math.max(0, maxDailyDelta(ev.mode, profile, ev.maintenance, plan.startWeight));
+  const pace = Math.min(Math.abs(startDelta) || REALITY.comfortableDelta, REALITY.comfortableDelta, max || REALITY.comfortableDelta);
+  const remainingKg = Math.abs(status.currentWeight - plan.targetWeight);
+  const daysLeft = Math.max(1, status.daysLeft);
+  const target = round10(ev.maintenance - sign * pace);
+  const options: RealityOption[] = [];
+  if (reasons.length > 0 && pace > 0) {
+    const laterDays = Math.ceil((remainingKg * KCAL_PER_KG) / pace - EPS);
+    const laterDate = addDays(today, Math.max(LIMITS.minDays, laterDays));
+    if (laterDate > plan.targetDate) {
+      options.push({ id: 'later', targetWeight: plan.targetWeight, targetDate: laterDate, dailyDelta: sign * pace, dailyTarget: target });
+    }
+    const amount = Math.floor(((pace * daysLeft) / KCAL_PER_KG) * 10 + EPS) / 10;
+    if (amount >= 0.1 && amount < remainingKg - 0.05) {
+      options.push({
+        id: 'smaller',
+        targetWeight: round1(status.currentWeight - sign * amount),
+        targetDate: plan.targetDate,
+        dailyDelta: sign * pace,
+        dailyTarget: target,
+      });
+    }
+    options.push({ id: 'keep', targetWeight: plan.targetWeight, targetDate: plan.targetDate, dailyDelta: status.dailyDelta, dailyTarget: status.dailyTarget });
+  }
+  return { reasons, staleWeighIn, avgEaten, avgGoal, loggedDays: logged.length, startDelta, neededDelta, options };
+}

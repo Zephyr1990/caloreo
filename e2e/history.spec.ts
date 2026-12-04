@@ -36,7 +36,10 @@ test('eats a meal from yesterday again today', async ({ page }) => {
 
   await page.getByRole('link', { name: 'Poprzedni dzień' }).click();
   await page.getByRole('link', { name: /Owsianka z jabłkiem/ }).click();
-  await page.getByRole('button', { name: 'Zjedz ponownie' }).click();
+  await page.getByRole('button', { name: 'Zjedz dziś' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Owsianka z jabłkiem' });
+  await expect(sheet).toContainText('Dziś');
+  await sheet.getByRole('button', { name: 'Dodaj · 420 kcal' }).click();
 
   await expect(page.getByRole('heading', { name: 'Dziś' })).toBeVisible();
   await expect(page.getByRole('link', { name: /Owsianka z jabłkiem/ })).toBeVisible();

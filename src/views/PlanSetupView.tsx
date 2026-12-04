@@ -6,7 +6,7 @@ import { addDays, isDateKey, longDate, todayKey } from '../lib/dates';
 import { saveWeight } from '../lib/db';
 import { formatKg, formatNumber } from '../lib/nutrition';
 import { hrefs, navigate } from '../lib/router';
-import { useBodyData, type BodyData } from '../lib/usePlan';
+import { saveGoalsBeforeChange, useBodyData, type BodyData } from '../lib/usePlan';
 import type { ActivityLevel, Profile, Sex } from '../lib/types';
 import {
   ACTIVITY_LEVELS,
@@ -72,6 +72,8 @@ function PlanForm({ data }: { data: BodyData }) {
   const save = async (targetWeight: number, targetDate: string, acceptedUnsafe: boolean) => {
     if (!profile || currentKg === null) return;
     const kg = Math.round(currentKg * 10) / 10;
+    // Finished days keep the goals they had; the new plan counts from today.
+    await saveGoalsBeforeChange(today);
     updateBody({
       profile,
       plan: {
@@ -88,8 +90,9 @@ function PlanForm({ data }: { data: BodyData }) {
     navigate(hrefs.weight(), { replace: true });
   };
 
-  const removePlan = () => {
+  const removePlan = async () => {
     if (!window.confirm('Usunąć plan wagi? Pomiary i aktywność zostaną. Cel kalorii wróci do ręcznego.')) return;
+    await saveGoalsBeforeChange(today);
     updateBody({ plan: null, goalSource: 'manual' });
     navigate(hrefs.weight(), { replace: true });
   };
