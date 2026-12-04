@@ -33,6 +33,7 @@ const PATHS = {
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
+  tally: <path d="M6 5v14M10 5v14M14 5v14M18 5v14M3 16l18-8" />,
   trash: <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
   check: <path d="M5 12l5 5 9-10" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,

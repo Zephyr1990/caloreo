@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 import { Icon } from '../components/Icon';
+import { RealityCard, realityDismissed } from '../components/RealityCard';
 import { parseNumber } from '../components/NumberField';
 import { TabBar } from '../components/TabBar';
 import { WeightChart } from '../components/WeightChart';
@@ -8,8 +9,8 @@ import { longDate, shortDate, todayKey, weekdayShort } from '../lib/dates';
 import { deleteWeight, saveWeight } from '../lib/db';
 import { formatKg, formatKgDelta, formatNumber } from '../lib/nutrition';
 import { hrefs } from '../lib/router';
-import { useBalanceSummary, useGoal, type BodyData } from '../lib/usePlan';
-import { ACTIVITY_LEVELS, ACTIVITY_MIN_DAYS, type PlanStatus } from '../lib/weightPlan';
+import { saveGoalsBeforeChange, useBalanceSummary, useGoal, useRecentDays, type BodyData } from '../lib/usePlan';
+import { ACTIVITY_LEVELS, ACTIVITY_MIN_DAYS, checkReality, daysBetween, REALITY, type PlanStatus } from '../lib/weightPlan';
 import type { Profile } from '../lib/types';
 
 const MONTHS = ['stycznia', 'lutego', 'marca', 'kwietnia', 'maja', 'czerwca', 'lipca', 'sierpnia', 'września', 'października', 'listopada', 'grudnia'];
@@ -21,10 +22,18 @@ function dayMonth(key: string): string {
 
 export function WeightView() {
   const today = todayKey();
-  const { status, data } = useGoal();
+  const { status, data, goalFor, fromPlan } = useGoal();
   const { profile, plan } = body.value;
   const weights = data?.weights ?? [];
   const todayEntry = weights.find((w) => w.date === today);
+  const recent = useRecentDays(goalFor, REALITY.overDays, today);
+  const check =
+    status && profile && recent && fromPlan && !realityDismissed(today) ? checkReality({ profile, status, days: recent, today }) : null;
+  const showReality = !!check && check.reasons.length > 0;
+  const staleSince =
+    status && status.state === 'active' && (!status.lastWeighDate || daysBetween(status.lastWeighDate, today) > REALITY.weighInDays)
+      ? (status.lastWeighDate ?? '')
+      : null;
 
   return (
     <>
@@ -37,8 +46,10 @@ export function WeightView() {
           </a>
         </header>
 
+        {showReality && status && <RealityCard key={status.plan.targetDate + status.plan.targetWeight} check={check} status={status} today={today} />}
+
         {status ? (
-          <PlanCard status={status} />
+          <PlanCard status={status} showClampNote={!showReality} />
         ) : (
           data && (
             <section class="card">
@@ -56,7 +67,14 @@ export function WeightView() {
 
         {status && profile && data && <BalanceCard profile={profile} status={status} data={data} today={today} />}
 
-        {data && <TodayWeight key={todayEntry?.updatedAt ?? 'none'} today={today} initial={todayEntry?.kg ?? null} />}
+        {data && (
+          <TodayWeight
+            key={todayEntry?.updatedAt ?? 'none'}
+            today={today}
+            initial={todayEntry?.kg ?? null}
+            staleSince={showReality ? null : staleSince}
+          />
+        )}
 
         {(weights.length > 0 || plan) && data && <WeightChart weights={weights} plan={plan} />}
 
@@ -101,7 +119,7 @@ export function WeightView() {
   );
 }
 
-function PlanCard({ status }: { status: PlanStatus }) {
+function PlanCard({ status, showClampNote }: { status: PlanStatus; showClampNote: boolean }) {
   const s = status;
   const p = s.plan;
   const mode = p.targetWeight < p.startWeight ? 'Redukcja' : p.targetWeight > p.startWeight ? 'Przybieranie' : 'Utrzymanie';
@@ -118,8 +136,9 @@ function PlanCard({ status }: { status: PlanStatus }) {
   else if (behind > 0) pill = { text: `${formatKg(behind)} kg za planem, cel przeliczony`, good: false };
   else pill = { text: `${formatKg(-behind)} kg przed planem`, good: true };
 
-  const applySuggestion = () => {
+  const applySuggestion = async () => {
     if (!s.suggestion) return;
+    await saveGoalsBeforeChange();
     updateBody({ plan: { ...p, targetDate: s.suggestion.targetDate } });
   };
 
@@ -158,7 +177,7 @@ function PlanCard({ status }: { status: PlanStatus }) {
         </div>
       )}
 
-      {s.clamped && (
+      {s.clamped && showClampNote && (
         <div class="warn-box" role="alert">
           <span style={{ color: 'var(--warn)' }}>
             <Icon name="warning" size={20} />
@@ -170,7 +189,7 @@ function PlanCard({ status }: { status: PlanStatus }) {
           </div>
         </div>
       )}
-      {s.clamped && s.suggestion && (
+      {s.clamped && showClampNote && s.suggestion && (
         <button type="button" class="btn btn-outline" onClick={applySuggestion}>
           Przesuń datę na {dayMonth(s.suggestion.targetDate)}
         </button>
@@ -242,7 +261,7 @@ function BalanceCard({ profile, status, data, today }: { profile: Profile; statu
   );
 }
 
-function TodayWeight({ today, initial }: { today: string; initial: number | null }) {
+function TodayWeight({ today, initial, staleSince }: { today: string; initial: number | null; staleSince: string | null }) {
   const [text, setText] = useState(initial === null ? '' : formatKg(initial));
   const [saved, setSaved] = useState(false);
   const value = parseNumber(text);
@@ -278,6 +297,11 @@ function TodayWeight({ today, initial }: { today: string; initial: number | null
           {saved ? 'Zapisano' : 'Zapisz'}
         </button>
       </div>
+      {staleSince !== null && (
+        <div class="small" style={{ color: 'var(--warn)', fontWeight: 700 }}>
+          {staleSince ? `Ostatni pomiar ${shortDate(staleSince)}: zważ się, żeby plan liczył z aktualnej wagi.` : 'Brak pomiaru od startu planu: zważ się.'}
+        </div>
+      )}
       <div class="small muted">Najlepiej rano, na czczo. Plan przeliczy się po zapisaniu.</div>
     </section>
   );

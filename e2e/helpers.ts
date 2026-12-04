@@ -62,11 +62,13 @@ export interface SeedMeal {
   items?: { name: string; kcal: number; portion?: string }[];
 }
 
-/** Opens the app database (version 2) in the page and writes records into a store. */
-async function putRecords(page: Page, store: 'meals' | 'weights' | 'activity', records: unknown[]): Promise<void> {
+type Store = 'meals' | 'weights' | 'activity' | 'dayGoals' | 'products' | 'counters' | 'counterEntries' | 'counterDays';
+
+/** Opens the app database (version 3) in the page and writes records into a store. */
+export async function putRecords(page: Page, store: Store, records: unknown[]): Promise<void> {
   await page.evaluate(
     async ({ store, records }) => {
-      const req = indexedDB.open('caloreo', 2);
+      const req = indexedDB.open('caloreo', 3);
       await new Promise((resolve, reject) => {
         req.onupgradeneeded = (e) => {
           const db = req.result;
@@ -74,6 +76,15 @@ async function putRecords(page: Page, store: 'meals' | 'weights' | 'activity', r
           if ((e as IDBVersionChangeEvent).oldVersion < 2) {
             db.createObjectStore('weights', { keyPath: 'date' });
             db.createObjectStore('activity', { keyPath: 'date' });
+          }
+          if ((e as IDBVersionChangeEvent).oldVersion < 3) {
+            db.createObjectStore('dayGoals', { keyPath: 'date' });
+            db.createObjectStore('products', { keyPath: 'id' });
+            db.createObjectStore('counters', { keyPath: 'id' });
+            const entries = db.createObjectStore('counterEntries', { keyPath: 'id' });
+            entries.createIndex('by-counter', 'counterId');
+            entries.createIndex('by-date', 'date');
+            db.createObjectStore('counterDays', { keyPath: 'date' });
           }
         };
         req.onsuccess = resolve;

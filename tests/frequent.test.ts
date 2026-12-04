@@ -56,29 +56,60 @@ describe('frequentSuggestions', () => {
     expect(s[0].count).toBe(3);
   });
 
-  it('counts a food inside bigger meals and takes the portion from the last time', () => {
+  it('suggests a food alone only when it is eaten on its own, with the portion from the last time', () => {
     const meals = [
-      meal(5, '07:30', [item('Serek wiejski', 190, '200 g'), item('Chleb', 140)]),
+      meal(6, '07:30', [item('Serek wiejski', 190, '200 g'), item('Chleb', 140)]),
+      meal(5, '07:30', [item('Serek wiejski', 190, '200 g')]),
       meal(3, '07:40', [item('Serek wiejski', 95, '100 g')]),
-      meal(1, '07:45', [item('Serek wiejski', 140, '150 g'), item('Pomidor', 20)]),
+      meal(2, '07:45', [item('Serek wiejski', 140, '150 g'), item('Pomidor', 20)]),
+      meal(1, '07:45', [item('Serek wiejski', 140, '150 g')]),
     ];
-    const [s] = frequentSuggestions(meals, at('07:30'));
-    expect(s.key).toBe('item:serek wiejski');
-    expect(s.items).toHaveLength(1);
-    expect(s.items[0].portion).toBe('150 g');
-    expect(s.kcal).toBe(140);
-    expect(s.usualTime).toBe('7:45');
+    const s = frequentSuggestions(meals, at('07:30'));
+    // Inside the bigger meals it does not count: only 3 times on its own.
+    expect(s.map((x) => x.key)).toEqual(['item:serek wiejski']);
+    expect(s[0].count).toBe(3);
+    expect(s[0].items[0].portion).toBe('150 g');
+    expect(s[0].kcal).toBe(140);
+    expect(s[0].usualTime).toBe('7:45');
   });
 
-  it('suggests whole meals when the same set of foods repeats', () => {
+  it('suggests whole meals and never their ingredients alone', () => {
     const oats = () => [item('Owsianka', 300), item('Banan', 105), item('Kawa', 5)];
     const meals = [1, 2, 3].map((d) => meal(d, '07:30', oats(), { name: 'Owsianka z bananem' }));
     const s = frequentSuggestions(meals, at('07:30'));
-    const whole = s.find((x) => x.kind === 'meal');
-    expect(whole?.title).toBe('Owsianka z bananem');
-    expect(whole?.items).toHaveLength(3);
-    expect(whole?.kcal).toBe(410);
-    expect(s.filter((x) => x.kind === 'item')).toHaveLength(3);
+    expect(s).toHaveLength(1);
+    expect(s[0].kind).toBe('meal');
+    expect(s[0].title).toBe('Owsianka z bananem');
+    expect(s[0].items).toHaveLength(3);
+    expect(s[0].kcal).toBe(410);
+  });
+
+  it('joins similar meals as versions, latest first, ignoring portions in brackets', () => {
+    const bread = item('Pieczywo na zakwasie (2 kromki)', 200);
+    const ham = item('Szynka dojrzewająca', 100);
+    const meals = [
+      meal(9, '18:00', [item('Pieczywo na zakwasie', 200), ham, item('Ser camembert', 120), item('Oliwki', 95)], { name: 'Kanapki z camembertem' }),
+      meal(8, '18:00', [bread, ham, item('Ser camembert', 120), item('Oliwki', 95)], { name: 'Kanapki z camembertem' }),
+      meal(2, '18:00', [bread, ham, item('Ser brie', 100), item('Oliwki', 42)], { name: 'Kanapki z brie' }),
+      meal(1, '18:00', [item('Owsianka', 300), item('Banan', 105)]),
+    ];
+    const s = frequentSuggestions(meals, at('18:00'));
+    expect(s).toHaveLength(1);
+    expect(s[0].title).toBe('Kanapki z brie');
+    expect(s[0].count).toBe(3);
+    expect(s[0].kcal).toBe(442);
+    expect(s[0].versions.map((v) => [v.label, v.kcal, v.count])).toEqual([
+      ['Ostatnia', 442, 1],
+      ['z: Ser camembert', 515, 2],
+    ]);
+  });
+
+  it('puts whole meals before single foods at the same time of day', () => {
+    const meals = [1, 2, 3, 4].flatMap((d) => [
+      meal(d, '08:00', [item('Cappuccino', 120)]),
+      ...(d < 4 ? [meal(d, '08:10', [item('Jajecznica', 300), item('Chleb', 150)])] : []),
+    ]);
+    expect(frequentSuggestions(meals, at('08:00')).map((x) => x.kind)).toEqual(['meal', 'item']);
   });
 
   it('ranks foods eaten at this time of day higher', () => {

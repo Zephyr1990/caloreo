@@ -4,24 +4,27 @@ import { MealEditor } from '../components/MealEditor';
 import { mealTitle } from '../components/MealRow';
 import { MicPanel } from '../components/MicPanel';
 import { toPicked } from '../components/QuickAdd';
-import { todayKey } from '../lib/dates';
-import { requestPersistentStorage, saveMeal } from '../lib/db';
+import { isTime, longDate, shortDate, todayKey } from '../lib/dates';
+import { allProducts, requestPersistentStorage, saveMeal, saveProducts } from '../lib/db';
 import {
   addDraft,
   frequentMealFromDraft,
   manualMealFromDraft,
+  moveDraftToToday,
   patchDraft,
+  setDraftType,
   startDraft,
   togglePicked,
   type AddDraft,
 } from '../lib/draft';
 import { addPhotos, cancelAnalysis, MAX_PHOTOS, removePhoto, runAnalysis } from '../lib/flow';
 import { newId } from '../lib/id';
-import { formatNumber, sumItems } from '../lib/nutrition';
+import { formatGrams, formatNumber, sumItems } from '../lib/nutrition';
+import { findProduct, productFromItem } from '../lib/products';
 import { hrefs, navigate } from '../lib/router';
 import { MODELS, settings } from '../lib/settings';
 import { cancelListening, speech, stopListening } from '../lib/speech';
-import { MEAL_TYPES, type MealDraft, type MealType } from '../lib/types';
+import { MEAL_TYPES, type FoodItem, type MealDraft, type MealType } from '../lib/types';
 import { useFrequent } from '../lib/useFrequent';
 
 export function AddMealView() {
@@ -40,6 +43,9 @@ export function AddMealView() {
 
 function Compose({ d, onClose }: { d: AddDraft; onClose: () => void }) {
   const hasKey = settings.value.apiKey !== '';
+  const today = todayKey();
+  const otherDay = d.date !== today;
+  const dayShort = shortDate(d.date);
   const listening = speech.value.listening && speech.value.target === 'description';
   const hasInput = d.description.trim() !== '' || d.photos.length > 0 || listening;
   const canAnalyze = hasKey && hasInput;
@@ -68,6 +74,21 @@ function Compose({ d, onClose }: { d: AddDraft; onClose: () => void }) {
           <span class="spacer-44" />
         </header>
 
+        {otherDay && (
+          <div class="day-banner" role="status">
+            <span>
+              <span class="small" style={{ fontWeight: 700, color: 'var(--warn)' }}>
+                Dodajesz do:
+              </span>
+              <strong>{longDate(d.date)}</strong>
+              <span class="small muted">to {d.date < today ? 'inny dzień niż dziś' : 'nie dziś'}</span>
+            </span>
+            <button type="button" class="btn btn-outline btn-small" style={{ flex: 'none' }} onClick={() => moveDraftToToday()}>
+              Zmień na dziś
+            </button>
+          </div>
+        )}
+
         <fieldset class="field" style={{ border: 'none', margin: 0, padding: 0 }}>
           <legend class="label" style={{ padding: 0, marginBottom: '8px' }}>
             Rodzaj posiłku
@@ -79,13 +100,29 @@ function Compose({ d, onClose }: { d: AddDraft; onClose: () => void }) {
                 type="button"
                 class="chip"
                 aria-pressed={d.type === t.id}
-                onClick={() => patchDraft({ type: t.id })}
+                onClick={() => setDraftType(t.id)}
               >
                 {t.label}
               </button>
             ))}
           </div>
         </fieldset>
+
+        {otherDay && (
+          <div class="field">
+            <label class="label" for="draft-time">
+              Godzina (typowa dla: {MEAL_TYPES.find((t) => t.id === d.type)?.label.toLowerCase()})
+            </label>
+            <input
+              id="draft-time"
+              class="input"
+              type="time"
+              value={d.time}
+              style={{ maxWidth: '160px' }}
+              onInput={(e) => isTime(e.currentTarget.value) && patchDraft({ time: e.currentTarget.value })}
+            />
+          </div>
+        )}
 
         <FrequentPicker d={d} explain={hasKey && hasInput} />
 
@@ -137,12 +174,12 @@ function Compose({ d, onClose }: { d: AddDraft; onClose: () => void }) {
         {onlyPicked ? (
           <button type="button" class="btn btn-primary" onClick={usePicked}>
             <Icon name="check" size={20} strokeWidth={2.5} />
-            Dalej z wybranymi · {formatNumber(pickedKcal)} kcal
+            Dalej z wybranymi · {formatNumber(pickedKcal)} kcal{otherDay ? ` · ${dayShort}` : ''}
           </button>
         ) : (
           <button type="button" class="btn btn-primary" disabled={!canAnalyze} onClick={analyze}>
             <Icon name="analyze" size={20} />
-            Policz kalorie
+            {otherDay ? `Policz kalorie na ${dayShort}` : 'Policz kalorie'}
           </button>
         )}
         <button type="button" class="btn btn-ghost" onClick={manual}>
@@ -321,6 +358,8 @@ function Review({ meal, error, onClose }: { meal: MealDraft; error: string | nul
           initiallyOpen={meal.source === 'manual' ? (meal.items.at(-1)?.id ?? null) : null}
         />
 
+        <RememberCard />
+
         {hasKey && meal.source === 'ai' && (
           <section class="card" aria-label="Poprawka">
             <label for="correction" style={{ fontSize: '16px', fontWeight: 700 }}>
@@ -360,5 +399,46 @@ function Review({ meal, error, onClose }: { meal: MealDraft; error: string | nul
         </button>
       </div>
     </>
+  );
+}
+
+/** "Zapamiętać na przyszłość?": after a correction, offers to keep the corrected food in "Moje produkty". */
+function RememberCard() {
+  const items = addDraft.value.remember;
+  const [saved, setSaved] = useState<string[]>([]);
+  if (items.length === 0 && saved.length === 0) return null;
+  const drop = (item: FoodItem) => patchDraft({ remember: addDraft.value.remember.filter((i) => i.id !== item.id) });
+  const remember = async (item: FoodItem) => {
+    const existing = findProduct(await allProducts(), item.name);
+    await saveProducts([productFromItem(item, existing)]);
+    setSaved([...saved, item.name.trim()]);
+    drop(item);
+  };
+  return (
+    <section class="card remember" aria-label="Zapamiętać na przyszłość?">
+      {items.map((item) => (
+        <div key={item.id} class="stack" style={{ gap: '8px' }}>
+          <div style={{ fontSize: '16px', fontWeight: 800 }}>Zapamiętać na przyszłość?</div>
+          <div style={{ fontSize: '15px' }}>
+            <strong>{item.name}</strong>: {item.portion.trim() || `${formatGrams(item.grams)} g`} = {formatNumber(item.kcal)} kcal
+          </div>
+          <div class="small muted">AI użyje tej wartości przy kolejnych posiłkach, zamiast szacować.</div>
+          <div class="grid-2">
+            <button type="button" class="btn btn-primary" onClick={() => remember(item)}>
+              Zapamiętaj
+            </button>
+            <button type="button" class="btn btn-ghost" onClick={() => drop(item)}>
+              Nie teraz
+            </button>
+          </div>
+        </div>
+      ))}
+      {saved.length > 0 && (
+        <div role="status" class="row small" style={{ gap: '6px', color: 'var(--accent)', fontWeight: 700 }}>
+          <Icon name="check" size={16} strokeWidth={3} />
+          Zapamiętano w Moich produktach: {saved.join(', ')}
+        </div>
+      )}
+    </section>
   );
 }

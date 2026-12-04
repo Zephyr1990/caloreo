@@ -18,7 +18,7 @@ const PLOT_HEIGHT = 160;
 export function HistoryView() {
   const today = todayKey();
   const count = range.value;
-  const { goal } = useGoal();
+  const { goalFor } = useGoal();
   const version = mealsVersion.value;
   const [meals, setMeals] = useState<Meal[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -31,8 +31,8 @@ export function HistoryView() {
     };
   }, [today, count, version]);
 
-  const summary = summarizeHistory(meals ?? [], today, count, goal);
-  const top = chartMax(summary.max, goal);
+  const summary = summarizeHistory(meals ?? [], today, count, goalFor);
+  const top = chartMax(summary.max, summary.maxGoal);
   const selectedDay = summary.days.find((d) => d.date === selected) ?? null;
   const listed = [...summary.days].reverse().filter((d) => d.meals > 0 || d.isToday);
 
@@ -79,7 +79,7 @@ export function HistoryView() {
             <div style={{ fontSize: '26px', fontWeight: 700 }}>
               {summary.countedDays ? `${summary.daysWithinGoal} z ${summary.countedDays}` : '–'}
             </div>
-            <div class="small muted">dni do {formatNumber(goal)} kcal</div>
+            <div class="small muted">każdy dzień do swojego celu</div>
           </div>
         </div>
 
@@ -91,6 +91,7 @@ export function HistoryView() {
                 <span>
                   {weekdayLong(selectedDay.date)}, {shortDate(selectedDay.date)}:{' '}
                   <strong>{formatNumber(selectedDay.kcal)} kcal</strong>
+                  <span class="muted"> · cel {formatNumber(selectedDay.goal)}</span>
                 </span>
                 {selectedDay.meals > 0 && (
                   <a href={selectedDay.isToday ? hrefs.today() : hrefs.day(selectedDay.date)}>Otwórz dzień</a>
@@ -101,16 +102,13 @@ export function HistoryView() {
             )}
           </div>
           <div class="chart-plot" style={{ height: `${PLOT_HEIGHT}px` }}>
-            <div class="chart-goal" style={{ bottom: `${(goal / top) * PLOT_HEIGHT}px` }} />
-            <div class="chart-goal-label" style={{ bottom: `${(goal / top) * PLOT_HEIGHT + 4}px` }}>
-              Cel {formatNumber(goal)}
-            </div>
             <div class="chart-cols" style={{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }}>
               {summary.days.map((d) => (
                 <Bar
                   key={d.date}
                   day={d}
                   height={(d.kcal / top) * PLOT_HEIGHT}
+                  goalAt={(d.goal / top) * PLOT_HEIGHT}
                   selected={d.date === selected}
                   showValue={count === 7 && d.isToday && d.kcal > 0}
                   onSelect={() => setSelected(d.date === selected ? null : d.date)}
@@ -135,12 +133,18 @@ export function HistoryView() {
               </div>
             ))}
           </div>
-          <div class="small muted">Jaśniejszy słupek: dzień w trakcie.</div>
+          <div class="row small muted" style={{ gap: '8px', flexWrap: 'wrap' }}>
+            <span class="row" style={{ gap: '6px' }}>
+              <span class="chart-tick-key" aria-hidden="true" />
+              cel tego dnia
+            </span>
+            <span>· jaśniejszy słupek: dzień w trakcie</span>
+          </div>
         </figure>
 
         <section class="stack" aria-label="Dni">
           {listed.map((d) => (
-            <DayRow key={d.date} day={d} goal={goal} />
+            <DayRow key={d.date} day={d} />
           ))}
           {listed.length === 1 && listed[0].meals === 0 && (
             <div class="empty">Brak wpisów w tym okresie.</div>
@@ -157,28 +161,31 @@ export function HistoryView() {
 function Bar({
   day,
   height,
+  goalAt,
   selected,
   showValue,
   onSelect,
 }: {
   day: DayStat;
   height: number;
+  goalAt: number;
   selected: boolean;
   showValue: boolean;
   onSelect: () => void;
 }) {
-  const label = `${weekdayLong(day.date)}, ${shortDate(day.date)}: ${day.meals ? `${day.kcal} kcal` : 'brak wpisów'}`;
+  const label = `${weekdayLong(day.date)}, ${shortDate(day.date)}: ${day.meals ? `${day.kcal} kcal` : 'brak wpisów'}, cel ${day.goal} kcal`;
   const cls = ['chart-bar', day.isToday ? 'today' : '', selected ? 'selected' : ''].filter(Boolean).join(' ');
   return (
     <button type="button" class="chart-col" aria-label={label} aria-pressed={selected} onClick={onSelect}>
       {showValue && <span class="chart-value">{formatNumber(day.kcal)}</span>}
       {day.kcal > 0 && <span class={cls} style={{ height: `${Math.max(2, height)}px` }} />}
+      <span class="chart-tick" style={{ bottom: `${goalAt}px` }} aria-hidden="true" />
     </button>
   );
 }
 
-function DayRow({ day, goal }: { day: DayStat; goal: number }) {
-  const over = day.kcal - goal;
+function DayRow({ day }: { day: DayStat }) {
+  const over = day.kcal - day.goal;
   return (
     <a class="meal-row" style={{ padding: '10px 14px' }} href={day.isToday ? hrefs.today() : hrefs.day(day.date)}>
       <span class="meal-main">
@@ -186,15 +193,22 @@ function DayRow({ day, goal }: { day: DayStat; goal: number }) {
           {weekdayLong(day.date)}, {shortDate(day.date)}
         </span>
         {day.isToday ? (
-          <span class="meal-meta">dziś, w trakcie</span>
+          <span class="meal-meta">dziś, w trakcie · cel {formatNumber(day.goal)}</span>
         ) : over > 0 ? (
           <span class="status-over" style={{ fontSize: '13px' }}>
             <Icon name="arrowUp" size={14} strokeWidth={3} />
             {formatNumber(over)} ponad cel
+            <span class="muted" style={{ fontWeight: 400 }}>
+              {' '}
+              · cel {formatNumber(day.goal)}
+            </span>
           </span>
         ) : (
           <span class="status-good row" style={{ fontSize: '13px', gap: '4px' }}>
             <Icon name="check" size={14} strokeWidth={3} />w celu
+            <span class="muted" style={{ fontWeight: 400 }}>
+              · cel {formatNumber(day.goal)}
+            </span>
           </span>
         )}
       </span>

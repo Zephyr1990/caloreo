@@ -9,6 +9,12 @@ export type Route =
   | { name: 'weight' }
   | { name: 'weightPlan' }
   | { name: 'frequent' }
+  | { name: 'products' }
+  | { name: 'counters' }
+  | { name: 'counter'; id: string }
+  | { name: 'counterHistory'; id: string }
+  | { name: 'counterEdit'; id: string | null }
+  | { name: 'counterEntry'; date: string | null }
   | { name: 'settings' };
 
 export function parseHash(hash: string): Route {
@@ -31,6 +37,18 @@ export function parseHash(hash: string): Route {
       return { name: 'frequent' };
     case 'settings':
       return { name: 'settings' };
+    case 'products':
+      return { name: 'products' };
+    case 'counters':
+      if (parts[1] === 'new') return { name: 'counterEdit', id: null };
+      if (parts[1] === 'entry') return { name: 'counterEntry', date: parts[2] && isDateKey(parts[2]) ? parts[2] : null };
+      if (parts[1]) {
+        const id = decodeURIComponent(parts[1]);
+        if (parts[2] === 'history') return { name: 'counterHistory', id };
+        if (parts[2] === 'edit') return { name: 'counterEdit', id };
+        return { name: 'counter', id };
+      }
+      return { name: 'counters' };
     default:
       return { name: 'day', date: null };
   }
@@ -46,6 +64,13 @@ export const hrefs = {
   weightPlan: () => '#/weight/plan',
   frequent: () => '#/frequent',
   settings: () => '#/settings',
+  products: () => '#/products',
+  counters: () => '#/counters',
+  counter: (id: string) => `#/counters/${encodeURIComponent(id)}`,
+  counterHistory: (id: string) => `#/counters/${encodeURIComponent(id)}/history`,
+  counterEdit: (id: string) => `#/counters/${encodeURIComponent(id)}/edit`,
+  counterNew: () => '#/counters/new',
+  counterEntry: (date?: string) => (date ? `#/counters/entry/${date}` : '#/counters/entry'),
 };
 
 const hasWindow = typeof window !== 'undefined';

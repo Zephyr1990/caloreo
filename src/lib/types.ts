@@ -115,3 +115,75 @@ export interface ActivityEntry {
   steps: number | null;
   updatedAt: string;
 }
+
+/** The calorie goal a finished day had. Saved once the day is over, so later plan changes leave it alone. */
+export interface DayGoal {
+  date: string;
+  kcal: number;
+  source: 'plan' | 'manual';
+  savedAt: string;
+}
+
+/** A food with values the user knows (from a package or a scale). Sent to the AI as facts. */
+export interface Product {
+  id: string;
+  name: string;
+  /** Portion the values are for, e.g. "1 kromka" or "15 g". */
+  portion: string;
+  /** Weight of that portion; null when not known yet. */
+  grams: number | null;
+  /** Calories of that portion; null while the user still has to fill it in. */
+  kcal: number | null;
+  updatedAt: string;
+}
+
+export type CounterLimitKind = 'max' | 'min';
+export type CounterPeriod = 'day' | 'week' | 'month';
+
+export interface CounterLimit {
+  /** max: at most `amount` per period (e.g. drinks). min: at least (e.g. workouts). */
+  kind: CounterLimitKind;
+  amount: number;
+  period: CounterPeriod;
+}
+
+/** Something counted every day, e.g. coffees or workouts. */
+export interface Counter {
+  id: string;
+  name: string;
+  /** "szt.", "min", "km" or the user's own unit. */
+  unit: string;
+  color: string;
+  order: number;
+  limit: CounterLimit | null;
+  /**
+   * One-time value carried over from before tracking started (e.g. from another app), up to and
+   * including `date`. Counts towards that year's total, but has no split into days.
+   */
+  start: { value: number; date: string } | null;
+  /** First day with daily values; days from here on without an entry are "not filled in". */
+  since: string;
+  archived: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A counter's value on one day. A saved 0 means "filled in, nothing"; no entry means "not filled in". */
+export interface CounterEntry {
+  /** `${counterId}|${date}` */
+  id: string;
+  counterId: string;
+  date: string;
+  value: number;
+  /** Times (HH:MM) of +1 taps on that day, for the history. */
+  taps: string[];
+  source: 'entry' | 'tap' | 'import';
+  updatedAt: string;
+}
+
+/** A note for one day of counters (e.g. "urodziny"). */
+export interface CounterDay {
+  date: string;
+  note: string;
+  updatedAt: string;
+}

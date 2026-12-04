@@ -1,3 +1,4 @@
+import { AddSheetHost } from './components/AddSheet';
 import { todayKey } from './lib/dates';
 import { route } from './lib/router';
 import { AddMealView } from './views/AddMealView';
@@ -6,10 +7,21 @@ import { FrequentView } from './views/FrequentView';
 import { HistoryView } from './views/HistoryView';
 import { MealView } from './views/MealView';
 import { PlanSetupView } from './views/PlanSetupView';
+import { ProductsView } from './views/ProductsView';
+import { CountersRoute } from './views/CountersView';
 import { SettingsView } from './views/SettingsView';
 import { WeightView } from './views/WeightView';
 
 export function App() {
+  return (
+    <>
+      <Screen />
+      <AddSheetHost />
+    </>
+  );
+}
+
+function Screen() {
   const r = route.value;
   switch (r.name) {
     case 'day':
@@ -28,5 +40,13 @@ export function App() {
       return <FrequentView />;
     case 'settings':
       return <SettingsView />;
+    case 'products':
+      return <ProductsView />;
+    case 'counters':
+    case 'counter':
+    case 'counterHistory':
+    case 'counterEdit':
+    case 'counterEntry':
+      return <CountersRoute route={r} />;
   }
 }

@@ -38,6 +38,8 @@ How to estimate:
 - Keep each item's numbers consistent: kcal ≈ 4 × protein + 4 × carbs + 9 × fat (+ 7 kcal per gram of alcohol).
 - When a previous estimate and a correction are given, apply the correction and return the complete corrected list.
 - When the user's earlier food names are given, name an item exactly like one of them if it is the same food (only the name; still estimate the portion eaten now). Otherwise name it as usual.
+- When the user's own products are given, they are facts from packages or the user's scale: for those foods use their calories (scaled to the amount eaten, e.g. 2 slices = 2 × one slice) and their name, instead of estimating.
+- Home sandwiches are easy to overestimate. Unless the user says otherwise, assume a slice of bread of about 35 g, one thin slice of ham or cheese per slice of bread (about 10-15 g each), and butter only when it is mentioned or visible.
 
 Output:
 - Write meal_name, item names, portions and notes in Polish. meal_name is short (at most about 5 words).
@@ -54,6 +56,8 @@ export interface AnalyzeInput {
   correction?: string | null;
   /** Food names the user already has, so the same food keeps the same name. */
   knownNames?: readonly string[] | null;
+  /** "Moje produkty": values the user knows, used instead of estimates. */
+  products?: readonly { name: string; portion: string; grams: number | null; kcal: number }[] | null;
 }
 
 export interface AnalyzeOptions {
@@ -98,6 +102,15 @@ export function buildUserContent(input: AnalyzeInput): Anthropic.Beta.BetaConten
     }));
     lines.push(`Poprzednie oszacowanie (z ręcznymi poprawkami użytkownika): ${JSON.stringify(previous)}`);
     lines.push(`Poprawka użytkownika: ${correction}`);
+  }
+  if (input.products?.length) {
+    const facts = input.products.map((p) => ({
+      name: p.name,
+      portion: p.portion,
+      ...(p.grams !== null ? { grams: round1(p.grams) } : {}),
+      kcal: Math.round(p.kcal),
+    }));
+    lines.push(`Moje produkty użytkownika (wartości z opakowań lub wagi, użyj ich): ${JSON.stringify(facts)}`);
   }
   if (input.knownNames?.length) {
     lines.push(`Nazwy produktów, których użytkownik już używa: ${JSON.stringify(input.knownNames)}`);
@@ -222,7 +235,8 @@ export function analysisToDraft(a: Analysis, ctx: DraftContext, model: ModelId):
   return {
     ...ctx,
     name: a.meal_name.trim(),
-    items: a.items.map((i) => ({
+    // Items with no calories (e.g. "kawa lub herbata, 0 kcal") only clutter the meal.
+    items: a.items.filter((i) => Number.isFinite(i.kcal) && i.kcal >= 0.5).map((i) => ({
       id: newId(),
       name: i.name.trim(),
       portion: i.portion.trim(),

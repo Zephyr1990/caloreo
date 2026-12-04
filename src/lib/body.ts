@@ -7,6 +7,8 @@ export interface BodySettings {
   profile: Profile | null;
   plan: WeightPlan | null;
   goalSource: 'plan' | 'manual';
+  /** "Zostaw plan" on the realism card: do not ask again before this day. */
+  realityDismissedUntil?: string;
 }
 
 export const DEFAULT_BODY: BodySettings = { profile: null, plan: null, goalSource: 'manual' };
@@ -52,6 +54,7 @@ export function parseBody(raw: unknown): BodySettings {
     profile: parseProfile(r.profile),
     plan,
     goalSource: r.goalSource === 'plan' && plan ? 'plan' : 'manual',
+    ...(isDate(r.realityDismissedUntil) ? { realityDismissedUntil: r.realityDismissedUntil } : {}),
   };
 }
 

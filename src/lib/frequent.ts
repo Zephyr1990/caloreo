@@ -29,15 +29,41 @@ export function normalizeName(name: string): string {
     .trim();
 }
 
+/** Two meals are versions of one another when this share of their foods is the same (Jaccard). */
+export const VERSION_SIMILARITY = 0.6;
+/** Versions offered for one suggestion. */
+export const MAX_VERSIONS = 3;
+
+/** Name used to compare foods: like normalizeName, without anything in brackets ("(2 kromki)"). */
+export function baseName(name: string): string {
+  return normalizeName(name.replace(/\([^)]*\)/g, ' '));
+}
+
+/** One way a suggested meal was eaten, e.g. with brie or with camembert. */
+export interface SuggestionVersion {
+  /** "meal:<name>|<name>…" or "item:<name>" for this exact set of foods. */
+  key: string;
+  /** Items as eaten the last time this version was eaten. */
+  items: FoodItem[];
+  kcal: number;
+  count: number;
+  lastDate: string;
+  /** "Ostatnia", "z: Ser camembert" or "bez: Masło", compared with the latest version. */
+  label: string;
+}
+
 export interface Suggestion {
   /** Stable id, also used for hiding: "item:<name>" or "meal:<name>|<name>…". */
   key: string;
+  /** item: a food eaten on its own (e.g. Cappuccino). meal: two or more foods eaten together. */
   kind: 'item' | 'meal';
   title: string;
-  /** Items as eaten last time (portion and calories from the last occurrence). */
+  /** Items as eaten last time (the latest version). */
   items: FoodItem[];
   kcal: number;
-  /** Occurrences in the window. */
+  /** Ways the meal was eaten, latest first. One for most foods. */
+  versions: SuggestionVersion[];
+  /** Occurrences in the window, all versions together. */
   count: number;
   /** Median time of day, HH:MM, rounded to 15 minutes. */
   usualTime: string;
@@ -101,67 +127,145 @@ function byNewest(a: Meal, b: Meal): number {
   return a.date === b.date ? a.time.localeCompare(b.time) : a.date.localeCompare(b.date);
 }
 
-/** Groups the window's meals by food and by whole meal (two or more distinct foods). */
-function group(meals: readonly Meal[], today: string): Map<string, { kind: 'item' | 'meal'; occ: Occurrence[] }> {
+function inWindow(meals: readonly Meal[], today: string): Meal[] {
   const from = addDays(today, -(FREQUENT_WINDOW_DAYS - 1));
-  const groups = new Map<string, { kind: 'item' | 'meal'; occ: Occurrence[] }>();
-  const add = (key: string, kind: 'item' | 'meal', o: Occurrence) => {
-    const g = groups.get(key) ?? { kind, occ: [] };
-    g.occ.push(o);
-    groups.set(key, g);
-  };
-  for (const meal of [...meals].filter((m) => m.date >= from && m.date <= today).sort(byNewest)) {
+  return [...meals].filter((m) => m.date >= from && m.date <= today).sort(byNewest);
+}
+
+/** Groups the window's meals by food, counting foods inside bigger meals too (for name hints). */
+function groupItems(meals: readonly Meal[], today: string): Map<string, Occurrence[]> {
+  const groups = new Map<string, Occurrence[]>();
+  for (const meal of inWindow(meals, today)) {
     const seen = new Set<string>();
     for (const item of meal.items) {
       const name = normalizeName(item.name);
       if (!name || seen.has(name)) continue;
       seen.add(name);
-      add(`item:${name}`, 'item', { meal, items: [item] });
+      groups.set(name, [...(groups.get(name) ?? []), { meal, items: [item] }]);
     }
-    if (seen.size >= 2) add(`meal:${[...seen].sort().join('|')}`, 'meal', { meal, items: meal.items.filter((i) => i.name.trim()) });
   }
   return groups;
 }
 
+function jaccard(a: readonly string[], b: readonly string[]): number {
+  const set = new Set(a);
+  const common = b.filter((x) => set.has(x)).length;
+  return common / (a.length + b.length - common);
+}
+
+interface Variant {
+  names: string[];
+  key: string;
+  meals: Meal[];
+}
+
+interface Cluster {
+  leader: Variant;
+  variants: Variant[];
+}
+
+/**
+ * Whole meals as eaten: each meal is one occurrence of its set of foods (names compared without
+ * portions in brackets). Sets that share most foods become versions of one suggestion; a food
+ * eaten on its own is a suggestion by itself. Foods inside bigger meals are not suggested alone.
+ */
+function clusterMeals(meals: readonly Meal[], today: string): Cluster[] {
+  const variants = new Map<string, Variant>();
+  for (const meal of inWindow(meals, today)) {
+    const names = [...new Set(meal.items.map((i) => baseName(i.name)).filter(Boolean))].sort();
+    if (names.length === 0) continue;
+    const key = names.length === 1 ? `item:${names[0]}` : `meal:${names.join('|')}`;
+    const v = variants.get(key) ?? { names, key, meals: [] };
+    v.meals.push(meal);
+    variants.set(key, v);
+  }
+  const ordered = [...variants.values()].sort(
+    (a, b) => b.meals.length - a.meals.length || byNewest(b.meals[b.meals.length - 1], a.meals[a.meals.length - 1]),
+  );
+  const clusters: Cluster[] = [];
+  for (const v of ordered) {
+    const home =
+      v.names.length > 1
+        ? clusters.find((c) => c.leader.names.length > 1 && jaccard(c.leader.names, v.names) >= VERSION_SIMILARITY - 1e-9)
+        : undefined;
+    if (home) home.variants.push(v);
+    else clusters.push({ leader: v, variants: [v] });
+  }
+  return clusters;
+}
+
+function namedItems(meal: Meal): FoodItem[] {
+  return meal.items.filter((i) => i.name.trim()).map((i) => ({ ...i }));
+}
+
+function versionLabel(v: Variant, latest: Variant, latestItems: FoodItem[], items: FoodItem[]): string {
+  if (v === latest) return 'Ostatnia';
+  const inLatest = new Set(latest.names);
+  const added = items.filter((i) => !inLatest.has(baseName(i.name))).map((i) => i.name.trim());
+  if (added.length) return `z: ${added.join(', ')}`;
+  const inThis = new Set(v.names);
+  const missing = latestItems.filter((i) => !inThis.has(baseName(i.name))).map((i) => i.name.trim());
+  return missing.length ? `bez: ${missing.join(', ')}` : 'Wcześniejsza';
+}
+
 /**
  * Suggestions ranked for the context: not yet eaten that day first, then foods eaten in the
- * context, then by score.
+ * context, then whole meals before single foods, then by score.
  */
 export function frequentSuggestions(meals: readonly Meal[], opts: SuggestOptions): Suggestion[] {
   const hidden = new Set(opts.hidden ?? []);
   const out: Suggestion[] = [];
-  for (const [key, g] of group(meals, opts.today)) {
-    if (g.occ.length < FREQUENT_MIN_COUNT) continue;
-    if (hidden.has(key) && !opts.includeHidden) continue;
-    const last = g.occ[g.occ.length - 1];
+  for (const c of clusterMeals(meals, opts.today)) {
+    const all = c.variants.flatMap((v) => v.meals).sort(byNewest);
+    if (all.length < FREQUENT_MIN_COUNT) continue;
+    const isHidden = c.variants.some((v) => hidden.has(v.key));
+    if (isHidden && !opts.includeHidden) continue;
     let score = 0;
     let nearCount = 0;
-    for (const o of g.occ) {
-      const weight = 0.5 ** (ageInDays(o.meal.date, opts.today) / HALF_LIFE_DAYS);
-      const near = isNear(o.meal, opts.context);
+    for (const m of all) {
+      const weight = 0.5 ** (ageInDays(m.date, opts.today) / HALF_LIFE_DAYS);
+      const near = isNear(m, opts.context);
       if (near) nearCount++;
       score += near ? 2 * weight : weight;
     }
     if (opts.contextOnly && opts.context && nearCount === 0) continue;
-    const items = last.items.map((i) => ({ ...i }));
+    const lastMeal = all[all.length - 1];
+    const byLast = [...c.variants].sort((a, b) => byNewest(b.meals[b.meals.length - 1], a.meals[a.meals.length - 1]));
+    const latest = byLast[0];
+    const latestItems = namedItems(lastMeal);
+    const versions = byLast.slice(0, MAX_VERSIONS).map((v): SuggestionVersion => {
+      const last = v.meals[v.meals.length - 1];
+      const items = namedItems(last);
+      return {
+        key: v.key,
+        items,
+        kcal: sumItems(items).kcal,
+        count: v.meals.length,
+        lastDate: last.date,
+        label: versionLabel(v, latest, latestItems, items),
+      };
+    });
+    const kind = c.leader.names.length > 1 ? 'meal' : 'item';
     out.push({
-      key,
-      kind: g.kind,
-      title: g.kind === 'meal' ? last.meal.name.trim() || items.map((i) => i.name.trim()).join(', ') : items[0].name.trim(),
-      items,
-      kcal: sumItems(items).kcal,
-      count: g.occ.length,
-      usualTime: medianTime(g.occ.map((o) => minutes(o.meal.time))),
+      key: c.leader.key,
+      kind,
+      title: kind === 'meal' ? lastMeal.name.trim() || latestItems.map((i) => i.name.trim()).join(', ') : latestItems[0].name.trim(),
+      items: versions[0].items,
+      kcal: versions[0].kcal,
+      versions,
+      count: all.length,
+      usualTime: medianTime(all.map((m) => minutes(m.time))),
       score,
       nearCount,
-      eatenToday: g.occ.some((o) => o.meal.date === opts.today),
-      lastDate: last.meal.date,
+      eatenToday: all.some((m) => m.date === opts.today),
+      lastDate: lastMeal.date,
     });
   }
   out.sort(
     (a, b) =>
       Number(a.eatenToday) - Number(b.eatenToday) ||
       Number(b.nearCount > 0) - Number(a.nearCount > 0) ||
+      Number(b.kind === 'meal') - Number(a.kind === 'meal') ||
       b.score - a.score ||
       b.count - a.count ||
       a.title.localeCompare(b.title, 'pl'),
@@ -175,10 +279,10 @@ export function frequentSuggestions(meals: readonly Meal[], opts: SuggestOptions
  */
 export function frequentNames(meals: readonly Meal[], today: string, max: number = MAX_NAME_HINTS): string[] {
   const out: { name: string; count: number; last: string }[] = [];
-  for (const [key, g] of group(meals, today)) {
-    if (g.kind !== 'item' || g.occ.length < NAME_HINT_MIN_COUNT) continue;
-    const last = g.occ[g.occ.length - 1];
-    out.push({ name: last.items[0].name.trim(), count: g.occ.length, last: `${last.meal.date} ${last.meal.time} ${key}` });
+  for (const [key, occ] of groupItems(meals, today)) {
+    if (occ.length < NAME_HINT_MIN_COUNT) continue;
+    const last = occ[occ.length - 1];
+    out.push({ name: last.items[0].name.trim(), count: occ.length, last: `${last.meal.date} ${last.meal.time} ${key}` });
   }
   out.sort((a, b) => b.count - a.count || b.last.localeCompare(a.last));
   return out.slice(0, max).map((n) => n.name);

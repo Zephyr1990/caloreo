@@ -6,7 +6,7 @@ import { body, updateBody } from '../lib/body';
 import { clearAllData } from '../lib/db';
 import { formatNumber } from '../lib/nutrition';
 import { hrefs } from '../lib/router';
-import { useGoal } from '../lib/usePlan';
+import { saveGoalsBeforeChange, useGoal } from '../lib/usePlan';
 import { MODELS, settings, updateSettings } from '../lib/settings';
 
 function keyInputProps(value: string) {
@@ -70,16 +70,15 @@ export function SettingsView() {
     input.value = '';
     if (!file) return;
     try {
-      const { importBackup } = await import('../lib/backup');
-      const count = await importBackup(file);
-      setDataStatus({ kind: 'ok', text: `Zaimportowano posiłki: ${count}.` });
+      const { importBackup, importSummaryText } = await import('../lib/backup');
+      setDataStatus({ kind: 'ok', text: importSummaryText(await importBackup(file)) });
     } catch (err) {
       setDataStatus({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
     }
   };
 
   const deleteAll = async () => {
-    if (!window.confirm('Usunąć wszystkie posiłki, pomiary wagi i aktywność z tego telefonu? Tego nie da się cofnąć.')) return;
+    if (!window.confirm('Usunąć wszystkie posiłki, pomiary wagi, aktywność, liczniki i moje produkty z tego telefonu? Tego nie da się cofnąć.')) return;
     await clearAllData();
     setDataStatus({ kind: 'ok', text: 'Usunięto wszystkie dane.' });
   };
@@ -157,6 +156,17 @@ export function SettingsView() {
               </label>
             ))}
           </fieldset>
+          <hr class="divider" />
+          <a class="list-btn" style={{ borderBottom: 'none', textDecoration: 'none' }} href={hrefs.products()}>
+            <Icon name="pencil" size={20} />
+            <span class="stack" style={{ gap: 0, flex: 1 }}>
+              <span>Moje produkty</span>
+              <span class="small" style={{ color: 'var(--ink-secondary)', fontWeight: 400 }}>
+                Wartości z opakowań i wagi, których AI używa zamiast szacować
+              </span>
+            </span>
+            <Icon name="chevronRight" size={18} />
+          </a>
         </section>
 
         <h2 class="section-label">Cel kalorii</h2>
@@ -169,7 +179,7 @@ export function SettingsView() {
                 name="goal-source"
                 checked={goalSource === 'plan' && status !== null}
                 disabled={!status}
-                onChange={() => updateBody({ goalSource: 'plan' })}
+                onChange={() => void saveGoalsBeforeChange().then(() => updateBody({ goalSource: 'plan' }))}
                 style={{ width: '20px', height: '20px', margin: 0, accentColor: 'var(--accent)' }}
               />
               <span class="stack" style={{ gap: 0 }}>
@@ -186,7 +196,7 @@ export function SettingsView() {
                 type="radio"
                 name="goal-source"
                 checked={goalSource === 'manual' || status === null}
-                onChange={() => updateBody({ goalSource: 'manual' })}
+                onChange={() => void saveGoalsBeforeChange().then(() => updateBody({ goalSource: 'manual' }))}
                 style={{ width: '20px', height: '20px', margin: 0, accentColor: 'var(--accent)' }}
               />
               <span style={{ fontSize: '15px', fontWeight: 600 }}>Ręcznie</span>
@@ -202,7 +212,11 @@ export function SettingsView() {
                   <NumberField
                     id="goal"
                     value={s.dailyGoal}
-                    onValue={(n) => n >= 500 && n <= 10000 && updateSettings({ dailyGoal: n })}
+                    onValue={(n) => {
+                      if (n < 500 || n > 10000) return;
+                      void saveGoalsBeforeChange();
+                      updateSettings({ dailyGoal: n });
+                    }}
                   />
                 </div>
                 <span class="muted">kcal</span>

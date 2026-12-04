@@ -11,13 +11,18 @@ To aplikacja webowa (PWA). Instaluje się z Safari na ekran początkowy, bez App
 - **Analiza AI.** Każdy składnik osobno: porcja, gramy, kcal, białko, tłuszcz, węglowodany. Do tego pewność oszacowania i przyjęte założenia.
 - **Weryfikacja przed zapisem.** Zmiana gramów przelicza kalorie i makro. Można dodać lub usunąć składnik albo poprawić wynik głosem („ryżu było pół woreczka”).
 - **Ekran „Dziś”.** Zjedzone kalorie wobec celu, ile zostało, makroskładniki w gramach i ich udział w energii. Strzałki przechodzą do poprzednich dni.
-- **Edycja i „Zjedz ponownie”.** Zapisany posiłek można poprawić, usunąć albo skopiować na dziś bez ponownej analizy.
-- **Historia.** Wykres 7 lub 30 dni z linią celu, średnia i liczba dni w granicach celu.
+- **Edycja i „Zjedz dziś”.** Zapisany posiłek można poprawić, usunąć albo skopiować na dziś bez ponownej analizy. Przy posiłkach z poprzednich dni przycisk „Zjedz dziś” jest od razu na liście.
+- **Właściwy dzień.** Na poprzednim dniu dolny pasek mówi „Dodaj do D.MM” i ma link „Wróć do dziś”. Nowy posiłek na inny dzień pokazuje baner „Dodajesz do: …” z przyciskiem „Zmień na dziś” i typową godzinę dla rodzaju posiłku.
+- **Historia.** Wykres 7 lub 30 dni, każdy dzień z kreską swojego celu, średnia i liczba dni w granicach celu.
+- **Cele dni się nie zmieniają.** Cel zakończonego dnia zapisuje się raz. Późniejsze zmiany planu, ręcznego celu albo źródła celu działają od dziś, a wcześniejsze dni zachowują swoje cele.
+- **Realność planu** (zakładka „Waga”). Gdy przez 7 dni średnio jesz ponad 300 kcal powyżej celu (co najmniej 5 dni z wpisami), deficyt urósł ponad 1,5× względem startowego albo ostatnie ważenie jest starsze niż 7 dni, karta proponuje późniejszą datę albo mniejszą zmianę wagi. Zmiana działa od dziś.
+- **Moje produkty** (Ustawienia → Analiza AI). Wartości z opakowań i wagi, np. kromka swojego chleba albo plaster sera. AI używa ich zamiast szacować. Po poprawce, która zmieniła kalorie składnika, aplikacja pyta „Zapamiętać na przyszłość?”, a lista podpowiada produkty jedzone osobno co najmniej 3 razy z tymi samymi kaloriami.
+- **Liczniki** (osobna zakładka). Licz cokolwiek: kawy, drinki, treningi, minuty. „+1” dodaje do dziś z godziną, a karta „Wpis za wczoraj” pozwala rano wpisać poprzedni dzień (zero też się liczy). Do tego suma roku z jednorazowym stanem na start, średnie na dzień, tydzień i miesiąc, średnie wg dnia tygodnia, miesiące, prognoza na koniec roku (tempo roku i tempo 30 dni), limit na dzień, tydzień lub miesiąc, serie i rekord, kalendarz z historią wpisów oraz wnioski, które AI może opisać słowami.
 - **Ustawienia.** Klucz API z przyciskiem „Sprawdź klucz”, wybór modelu, dzienny cel, eksport i import kopii (JSON).
 - **Plan wagi** (zakładka „Waga”). Podajesz wagę obecną, docelową i datę; aplikacja liczy dzienny deficyt (albo nadwyżkę) i dzienny cel kalorii, sprawdza plan i proponuje poprawiony, gdy nie mieści się w progach. Po każdym ważeniu plan przelicza się od nowa.
 - **Aktywność z Garmina.** Na ekranie „Dziś” wpisujesz kalorie aktywne dnia (wieczorem albo następnego dnia), opcjonalnie kroki. Aplikacja liczy bilans dnia, średni rzeczywisty deficyt i porównuje go z planem.
 - **Bilans dnia na ekranie „Dziś”.** W karcie podsumowania, pod paskiem kalorii: spalone, zjedzone i deficyt (albo nadwyżka), porównanie z planem i średnia z 7 dni w wierszu planu. Przed wpisaniem danych z Garmina bilans jest szacunkiem z prognozą na koniec dnia.
-- **Częste posiłki.** Aplikacja sama zauważa, co jesz regularnie (np. serek wiejski, cappuccino), i podpowiada to na ekranie „Dziś” („Szybko dodaj”) oraz przy nowym posiłku. Dotknięcie otwiera podgląd do zatwierdzenia, bez mówienia, zdjęcia i bez kosztu API. Pełna lista z ukrywaniem jest pod „Wszystkie”.
+- **Częste posiłki.** Aplikacja sama zauważa, co jesz regularnie, i podpowiada całe posiłki (np. kanapki z brie), a pojedynczy produkt tylko wtedy, gdy jadasz go osobno. Dotknięcie otwiera arkusz z wersjami posiłku, ilością i porcją; „Dodaj” zapisuje od razu, bez kosztu API. Pełna lista z ukrywaniem jest pod „Wszystkie”.
 - **Tryb ciemny** zgodny z ustawieniem iPhone'a.
 
 Domyślne ustawienia:
@@ -58,8 +63,10 @@ Gdy plan nie mieści się w progach, aplikacja proponuje późniejszą datę alb
 ## Częste posiłki: jak wybieram
 
 - Źródło: posiłki z ostatnich 60 dni zapisane na tym telefonie. Nic nie trafia na serwer.
-- To samo jedzenie to ta sama nazwa po ujednoliceniu (małe litery, bez kropek i nadmiarowych spacji). Cały posiłek to powtarzający się zestaw takich nazw.
-- Podpowiedź pojawia się po co najmniej 3 wystąpieniach w 60 dniach. Porcja i kalorie są z ostatniego razu.
+- To samo jedzenie to ta sama nazwa po ujednoliceniu (małe litery, bez kropek, nadmiarowych spacji i dopisków w nawiasach).
+- Podobne posiłki łączą się w jedną podpowiedź z wersjami, gdy co najmniej 60% nazw składników się pokrywa (np. kanapki z camembertem i z brie). Wersji jest najwyżej 3, pierwsza to ostatnia.
+- Składniki większych posiłków nie są podpowiadane osobno. Pojedynczy produkt pojawia się tylko wtedy, gdy był jedzony sam.
+- Podpowiedź pojawia się po co najmniej 3 wystąpieniach w 60 dniach. Porcja i kalorie są z ostatniego razu. Przy tej samej porze całe posiłki są przed pojedynczymi produktami.
 - Ocena: świeże wystąpienia ważą więcej (waga spada o połowę co 14 dni), a te o tej porze dnia (±2 godziny) albo przy tym samym rodzaju posiłku liczą się podwójnie.
 - „Szybko dodaj” i „Częste przy …” pokazują tylko to, co jadłeś już o tej porze albo przy tym rodzaju posiłku. To, co dziś już zjedzone, spada na koniec.
 - Przy analizie AI aplikacja dołącza do 30 Twoich częstych nazw produktów z prośbą, żeby użyć tej samej nazwy dla tego samego jedzenia. [Inference] To powinno ograniczać rozbijanie podpowiedzi na kilka nazw, ale model nie zawsze musi się do tego zastosować.
@@ -95,11 +102,22 @@ Adres jest publiczny, ale w kodzie nie ma żadnego klucza. Bez własnego klucza 
 
 Zdjęcia są pomniejszane do 1568 px przed wysłaniem. Opis bez zdjęcia kosztuje mniej.
 
+## Liczniki: jak liczę
+
+- Wpis to wartość licznika dla dnia. Zapisane 0 oznacza „uzupełniony, nic”, a brak wpisu oznacza „nie uzupełniony”.
+- Suma roku = wpisy dzienne z danego roku + stan na start, jeśli jego data jest w tym roku. Stan na start nie ma podziału na dni, więc nie wchodzi do średnich wg dnia tygodnia ani do miesięcy.
+- Średnia na dzień = suma wpisów ÷ liczba uzupełnionych dni. Ze stanem na start średnia roku dzieli całą sumę przez dni od 1 stycznia. Tydzień to 7 dni, miesiąc to 30,4 dnia.
+- Ostatni liczony dzień to dziś, gdy ma już wpis, a w przeciwnym razie wczoraj.
+- Prognoza „tempo roku” = suma + (suma ÷ dni od początku liczenia) × dni do końca roku. „Tempo 30 dni” używa średniej z uzupełnionych dni ostatnich 30 dni. Przy mniej niż 14 dniach danych aplikacja pokazuje „za mało danych”.
+- Limit liczy bieżący okres: dzień, tydzień od poniedziałku albo miesiąc kalendarzowy.
+- Seria: przy limicie maksymalnym to dni z rzędu z zerem, przy minimalnym dni z rzędu z czymkolwiek. Dzień bez wpisu przerywa serię.
+- „Opisz słowami (AI)” wysyła do Claude tylko policzone liczby jednego licznika (bez dat wpisów i notatek). [Inference] Model ma używać wyłącznie tych liczb, ale nie jest to gwarantowane.
+
 ## Prywatność
 
 - **Dziennik i klucz API** są zapisane tylko w pamięci przeglądarki na telefonie (IndexedDB i localStorage). Nie ma własnego serwera.
 - **Opis i zdjęcia** trafiają bezpośrednio do API Anthropic, wyłącznie w chwili analizy. W dzienniku zostaje mała miniatura pierwszego zdjęcia.
-- **Kopia zapasowa** (Ustawienia → Eksportuj kopię) obejmuje posiłki, pomiary wagi, aktywność i plan, ale nie zawiera klucza API.
+- **Kopia zapasowa** (Ustawienia → Eksportuj kopię) obejmuje posiłki, pomiary wagi, aktywność, plan, zapisane cele dni, Moje produkty i liczniki z wpisami i notatkami, ale nie zawiera klucza API. Import tylko dodaje i nadpisuje rekordy o tych samych identyfikatorach, niczego nie usuwa.
 - **Nowe wersje** podmieniają tylko kod aplikacji. Dane w pamięci telefonu zostają, a zmiany bazy tylko dodają nowe zbiory.
 
 ## Znane ograniczenia i rzeczy do sprawdzenia
@@ -132,15 +150,20 @@ npm run build        # wersja produkcyjna w dist/
 ```
 src/
   app.tsx              routing między ekranami
-  views/               ekrany: Dziś, Nowy posiłek, Posiłek, Historia, Waga, Cel wagi, Ustawienia
-  components/          edytor posiłku, podsumowanie dnia, mikrofon, ikony
+  views/               ekrany: Dziś, Nowy posiłek, Posiłek, Historia, Liczniki, Waga, Cel wagi, Moje produkty, Ustawienia
+  components/          edytor posiłku, podsumowanie dnia, arkusz szybkiego dodawania, karta realności planu, mikrofon, ikony
   lib/
     analyze.ts         zapytanie do Claude (SDK Anthropic, odpowiedź JSON wg schematu, prompt)
     speech.ts          rozpoznawanie mowy (pl-PL)
     image.ts           pomniejszanie zdjęć i miniatury
     db.ts              zapis posiłków w IndexedDB
     nutrition.ts       sumy, przeliczanie gramów, udział makro
-    weightPlan.ts      plan wagi: zapotrzebowanie, progi, propozycje, bilans
+    weightPlan.ts      plan wagi: zapotrzebowanie, progi, propozycje, bilans, sprawdzenie realności
+    dayGoals.ts        zapisane cele zakończonych dni
+    frequent.ts        częste posiłki i ich wersje
+    products.ts        Moje produkty: fakty dla AI, podpowiedzi, „Zapamiętać?”
+    counters.ts        liczniki: sumy, średnie, prognozy, limity, serie
+    counterAi.ts       opis statystyk licznika słowami (Claude)
     body.ts            profil, plan i źródło celu kalorii
     history.ts         statystyki do historii
     backup.ts          eksport i import kopii

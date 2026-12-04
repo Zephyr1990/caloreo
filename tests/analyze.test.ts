@@ -161,16 +161,19 @@ describe('analyzeMeal', () => {
 });
 
 describe('analysisToDraft', () => {
-  it('maps the analysis to editable items', () => {
+  it('maps the analysis to editable items and drops items without calories', () => {
+    const zero = { ...ANALYSIS.items[0], name: 'Woda', kcal: 0 };
+    const negative = { ...ANALYSIS.items[0], name: 'Błąd', kcal: -5 };
     const draft = analysisToDraft(
-      { ...ANALYSIS, items: [{ ...ANALYSIS.items[0], kcal: -5, fat_g: Number.NaN }] },
+      { ...ANALYSIS, items: [zero, { ...ANALYSIS.items[0], protein_g: -1, fat_g: Number.NaN }, negative] },
       { type: 'lunch', date: '2026-10-14', time: '13:40', description: 'kurczak', thumbnail: null },
       'claude-haiku-5-5',
     );
     expect(draft.name).toBe('Kurczak z ryżem');
     expect(draft.source).toBe('ai');
     expect(draft.confidence).toBe('medium');
-    expect(draft.items[0]).toMatchObject({ name: 'Pierś z kurczaka z grilla', grams: 150, kcal: 0, protein: 46, fat: 0 });
+    expect(draft.items).toHaveLength(1);
+    expect(draft.items[0]).toMatchObject({ name: 'Pierś z kurczaka z grilla', grams: 150, kcal: ANALYSIS.items[0].kcal, protein: 0, fat: 0 });
     expect(draft.items[0].id).toBeTruthy();
   });
 });

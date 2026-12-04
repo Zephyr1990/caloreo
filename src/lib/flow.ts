@@ -1,8 +1,9 @@
 import { addDays, todayKey } from './dates';
-import { mealsInRange } from './db';
+import { allProducts, mealsInRange } from './db';
 import { addDraft, patchDraft, pickedItems, type DraftPhoto } from './draft';
 import { FREQUENT_WINDOW_DAYS, frequentNames } from './frequent';
 import { newId } from './id';
+import { productFacts, rememberCandidates } from './products';
 import { settings } from './settings';
 
 export const MAX_PHOTOS = 4;
@@ -55,6 +56,7 @@ export async function runAnalysis(correction?: string): Promise<void> {
   try {
     const { analyzeMeal, analysisToDraft } = await import('./analyze');
     const knownNames = await knownFoodNames();
+    const products = await allProducts().catch(() => []);
     const analysis = await analyzeMeal(
       {
         description: d.description,
@@ -63,6 +65,7 @@ export async function runAnalysis(correction?: string): Promise<void> {
         previousItems: previous?.items ?? null,
         correction: correction ?? null,
         knownNames,
+        products: productFacts(products),
       },
       { apiKey: s.apiKey, model: s.model, signal: ctrl.signal },
     );
@@ -90,7 +93,8 @@ export async function runAnalysis(correction?: string): Promise<void> {
     );
     // Picked frequent foods join the result as they are; a correction already has them.
     if (!previous) meal.items = [...meal.items, ...pickedItems(d)];
-    patchDraft({ phase: 'review', meal, description, error: null });
+    const remember = previous ? rememberCandidates(previous.items, meal.items, products).slice(0, 2) : [];
+    patchDraft({ phase: 'review', meal, description, error: null, remember });
   } catch (e) {
     if (controller !== ctrl) return;
     const { toAnalysisError } = await import('./analyze');

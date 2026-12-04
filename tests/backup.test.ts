@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { backupFileName, BackupError, buildBackup, importBackup, parseBackup } from '../src/lib/backup';
 import { body, updateBody } from '../src/lib/body';
-import { allActivity, allMeals, allWeights, clearAllData, closeDb } from '../src/lib/db';
+import { allActivity, allCounterData, allDayGoals, allMeals, allProducts, allWeights, clearAllData, closeDb, saveMeal } from '../src/lib/db';
 import { settings, updateSettings } from '../src/lib/settings';
 import type { Meal } from '../src/lib/types';
 
@@ -63,8 +63,8 @@ describe('backup', () => {
 
   it('imports meals into the database and applies settings', async () => {
     updateSettings({ dailyGoal: 2100 });
-    const count = await importBackup(new Blob([buildBackup({ meals: [MEAL] }, { model: 'claude-haiku-5-5', dailyGoal: 1800 })]));
-    expect(count).toBe(1);
+    const summary = await importBackup(new Blob([buildBackup({ meals: [MEAL] }, { model: 'claude-haiku-5-5', dailyGoal: 1800 })]));
+    expect(summary.meals).toBe(1);
     expect(await allMeals()).toEqual([MEAL]);
     expect(settings.value.dailyGoal).toBe(1800);
   });
@@ -82,6 +82,32 @@ describe('backup', () => {
     expect(await allWeights()).toEqual(data.weights);
     expect(await allActivity()).toEqual(data.activity);
     expect(body.value).toEqual(data.body);
+  });
+
+  it('round-trips day goals, products and counters (version 4)', async () => {
+    const counter = {
+      id: 'c1', name: 'Kawa', unit: 'szt.', color: '#8A5A2B', order: 0, limit: null,
+      start: null, since: '2026-01-01', archived: false, createdAt: '', updatedAt: '',
+    };
+    const entry = { id: 'c1|2026-01-02', counterId: 'c1', date: '2026-01-02', value: 2, taps: [], source: 'import' as const, updatedAt: '' };
+    const data = {
+      meals: [],
+      dayGoals: [{ date: '2026-10-14', kcal: 2200, source: 'plan' as const, savedAt: '' }],
+      products: [{ id: 'p1', name: 'Serek wiejski', portion: '1 opakowanie', grams: 200, kcal: 165, updatedAt: '' }],
+      counters: [counter],
+      counterEntries: [entry],
+      counterDays: [{ date: '2026-01-02', note: 'urodziny', updatedAt: '' }],
+    };
+    const parsed = parseBackup(buildBackup(data, { model: 'claude-haiku-5-5', dailyGoal: 2100 }));
+    expect(parsed.counters).toEqual([counter]);
+    await saveMeal(MEAL);
+    const summary = await importBackup(new Blob([buildBackup(data, { model: 'claude-haiku-5-5', dailyGoal: 2100 })]));
+    expect(summary).toEqual({ meals: 0, counters: 1, counterEntries: 1, products: 1 });
+    // A counters-only file adds to what is there and removes nothing.
+    expect(await allMeals()).toEqual([MEAL]);
+    expect(await allDayGoals()).toEqual(data.dayGoals);
+    expect(await allProducts()).toEqual(data.products);
+    expect(await allCounterData()).toEqual({ counters: [counter], entries: [entry], days: data.counterDays });
   });
 
   it('still reads version 1 backups', () => {

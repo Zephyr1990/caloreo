@@ -3,12 +3,13 @@ import { ActivityCard } from '../components/ActivityCard';
 import { DayBalance } from '../components/DayBalance';
 import { DaySummary, type PlanLine } from '../components/DaySummary';
 import { Icon } from '../components/Icon';
-import { MealRow } from '../components/MealRow';
+import { MealRow, mealTitle } from '../components/MealRow';
 import { QuickAdd } from '../components/QuickAdd';
 import { TabBar } from '../components/TabBar';
 import { addDays, dayTitle, longDate, shortDate, todayKey } from '../lib/dates';
 import { mealsForDate, mealsVersion } from '../lib/db';
 import { patchDraft, startDraft } from '../lib/draft';
+import { eatAgainRequest, openAddSheet } from '../lib/addSheet';
 import { addPhotos } from '../lib/flow';
 import { body } from '../lib/body';
 import { formatKg, formatNumber, sumMeals } from '../lib/nutrition';
@@ -16,6 +17,7 @@ import { hrefs, navigate } from '../lib/router';
 import { startListening } from '../lib/speech';
 import type { Meal } from '../lib/types';
 import { useBalanceSummary, useGoal } from '../lib/usePlan';
+import { eatenLabel } from './MealView';
 import { dayEnergy, weightOn, type BalanceSummary, type PlanStatus } from '../lib/weightPlan';
 
 export function DayView({ date }: { date: string }) {
@@ -32,7 +34,7 @@ export function DayView({ date }: { date: string }) {
   }, [date, version]);
 
   const totals = sumMeals(meals ?? []);
-  const { goal, fromPlan, status, data } = useGoal();
+  const { goal, locked, fromPlan, status, data } = useGoal(date);
   const profile = body.value.profile;
   const plan = body.value.plan;
   const weightKg = weightOn(data?.weights ?? [], date, plan?.startWeight ?? data?.weights[0]?.kg ?? 80);
@@ -99,7 +101,7 @@ export function DayView({ date }: { date: string }) {
           totals={totals}
           goal={goal}
           label={isToday ? 'Zjedzone dziś' : 'Zjedzone tego dnia'}
-          planLine={fromPlan && status ? planLine(status, week) : null}
+          planLine={isToday && fromPlan && status ? planLine(status, week) : null}
         >
           {showBalance && (
             <DayBalance
@@ -110,6 +112,16 @@ export function DayView({ date }: { date: string }) {
               planDelta={planDelta}
               onEnter={() => enterActivity(date)}
             />
+          )}
+          {!isToday && (
+            <div class="goal-lock">
+              <Icon name="info" size={16} />
+              <span>
+                {locked
+                  ? `Cel tego dnia: ${formatNumber(goal)} kcal, zapamiętany. Późniejsze zmiany planu go nie zmienią.`
+                  : `Cel tego dnia: ${formatNumber(goal)} kcal.`}
+              </span>
+            </div>
           )}
         </DaySummary>
 
@@ -135,34 +147,52 @@ export function DayView({ date }: { date: string }) {
                 : 'Brak posiłków tego dnia.'}
             </div>
           )}
-          {meals?.map((m) => <MealRow key={m.id} meal={m} />)}
+          {meals?.map((m) => (
+            <MealRow
+              key={m.id}
+              meal={m}
+              onEatToday={isToday ? undefined : () => openAddSheet(eatAgainRequest(m, mealTitle(m), eatenLabel(m)))}
+            />
+          ))}
         </section>
 
         {meals && <ActivityCard date={date} />}
       </main>
 
       <div class="bottom">
-        <div class="dock">
-          <button type="button" class="dock-btn" aria-label="Dodaj zdjęcie posiłku" onClick={() => cameraRef.current?.click()}>
-            <Icon name="camera" />
-          </button>
-          <input
-            ref={cameraRef}
-            class="visually-hidden"
-            type="file"
-            accept="image/*"
-            capture="environment"
-            tabIndex={-1}
-            aria-hidden="true"
-            onChange={onPhoto}
-          />
-          <button type="button" class="dock-mic" aria-label="Powiedz, co zjadłeś" onClick={startVoice}>
-            <Icon name="mic" size={30} />
-          </button>
-          <button type="button" class="dock-btn" aria-label="Wpisz posiłek ręcznie" onClick={startAdd}>
-            <Icon name="pencil" />
-          </button>
-        </div>
+        {isToday ? (
+          <div class="dock">
+            <button type="button" class="dock-btn" aria-label="Dodaj zdjęcie posiłku" onClick={() => cameraRef.current?.click()}>
+              <Icon name="camera" />
+            </button>
+            <input
+              ref={cameraRef}
+              class="visually-hidden"
+              type="file"
+              accept="image/*"
+              capture="environment"
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={onPhoto}
+            />
+            <button type="button" class="dock-mic" aria-label="Powiedz, co zjadłeś" onClick={startVoice}>
+              <Icon name="mic" size={30} />
+            </button>
+            <button type="button" class="dock-btn" aria-label="Wpisz posiłek ręcznie" onClick={startAdd}>
+              <Icon name="pencil" />
+            </button>
+          </div>
+        ) : (
+          <div class="dock-past">
+            <button type="button" class="btn btn-primary" onClick={startAdd}>
+              <Icon name="plus" size={20} strokeWidth={2.5} />
+              Dodaj do {shortDate(date)}
+            </button>
+            <a class="btn btn-outline" href={hrefs.today()}>
+              Wróć do dziś
+            </a>
+          </div>
+        )}
         <TabBar active="day" />
       </div>
     </>
