@@ -118,6 +118,7 @@ Zdjęcia są pomniejszane do 1568 px przed wysłaniem. Opis bez zdjęcia kosztuj
 - **Dziennik i klucz API** są zapisane tylko w pamięci przeglądarki na telefonie (IndexedDB i localStorage). Nie ma własnego serwera.
 - **Opis i zdjęcia** trafiają bezpośrednio do API Anthropic, wyłącznie w chwili analizy. W dzienniku zostaje mała miniatura pierwszego zdjęcia.
 - **Kopia zapasowa** (Ustawienia → Eksportuj kopię) obejmuje posiłki, pomiary wagi, aktywność, plan, zapisane cele dni, Moje produkty i liczniki z wpisami i notatkami, ale nie zawiera klucza API. Import tylko dodaje i nadpisuje rekordy o tych samych identyfikatorach, niczego nie usuwa.
+- **Praca bez internetu.** Po pierwszym otwarciu z siecią pliki aplikacji (też czcionka) są zapisane na telefonie. Bez internetu nie działa tylko analiza AI i pobieranie nowej wersji. Stan widać w Ustawieniach w sekcji „Praca bez internetu”, a brakujące pliki aplikacja pobiera ponownie, gdy jest sieć.
 - **Nowe wersje** podmieniają tylko kod aplikacji. Dane w pamięci telefonu zostają, a zmiany bazy tylko dodają nowe zbiory.
 
 ## Znane ograniczenia i rzeczy do sprawdzenia
@@ -167,8 +168,10 @@ src/
     body.ts            profil, plan i źródło celu kalorii
     history.ts         statystyki do historii
     backup.ts          eksport i import kopii
+    offline.ts         pliki aplikacji zapisane na telefonie (używa ich sw.ts)
+    pwa.ts             rejestracja service workera i nowe wersje
 tests/                 testy jednostkowe
 e2e/                   testy Playwright
 ```
 
-Technologie: Vite, Preact, TypeScript, vite-plugin-pwa (service worker i manifest), idb, zod, @anthropic-ai/sdk.
+Technologie: Vite, Preact, TypeScript, vite-plugin-pwa (lista plików dla service workera i manifest), idb, zod, @anthropic-ai/sdk.
