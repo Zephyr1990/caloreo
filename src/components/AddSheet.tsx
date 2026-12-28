@@ -21,7 +21,7 @@ export function AddSheetHost() {
 
 function AddSheet({ req }: { req: SheetRequest }) {
   const now = new Date();
-  const today = todayKey(now);
+  const today = todayKey();
   const [version, setVersion] = useState(0);
   const [count, setCount] = useState(1);
   const [percent, setPercent] = useState<number>(100);

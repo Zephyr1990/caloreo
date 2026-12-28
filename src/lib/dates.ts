@@ -1,3 +1,5 @@
+import { signal } from '@preact/signals';
+
 /** Dates are stored as local calendar days ("YYYY-MM-DD") so a meal stays on the day it was eaten. */
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -6,8 +8,22 @@ export function toDateKey(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-export function todayKey(now: Date = new Date()): string {
-  return toDateKey(now);
+const currentDay = signal(toDateKey(new Date()));
+
+/** Today. Without an argument, a component that calls it renders again when the day changes. */
+export function todayKey(now?: Date): string {
+  if (now) return toDateKey(now);
+  void currentDay.value;
+  return toDateKey(new Date());
+}
+
+/** Keeps an app left open, or in the background, over midnight on the right day. */
+export function watchDayChange(): void {
+  const check = () => (currentDay.value = toDateKey(new Date()));
+  setInterval(check, 20_000);
+  document.addEventListener('visibilitychange', check);
+  window.addEventListener('pageshow', check);
+  window.addEventListener('focus', check);
 }
 
 export function isDateKey(s: string): boolean {
