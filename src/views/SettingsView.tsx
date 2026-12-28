@@ -5,6 +5,8 @@ import { TabBar } from '../components/TabBar';
 import { body, updateBody } from '../lib/body';
 import { clearAllData } from '../lib/db';
 import { formatNumber } from '../lib/nutrition';
+import type { OfflineStatus } from '../lib/offline';
+import { offlineStatus } from '../lib/pwa';
 import { hrefs } from '../lib/router';
 import { saveGoalsBeforeChange, useGoal } from '../lib/usePlan';
 import { MODELS, settings, updateSettings } from '../lib/settings';
@@ -37,10 +39,12 @@ export function SettingsView() {
   const [keyStatus, setKeyStatus] = useState<Status>(null);
   const [dataStatus, setDataStatus] = useState<Status>(null);
   const [persisted, setPersisted] = useState<boolean | null>(null);
+  const [offline, setOffline] = useState<OfflineStatus | null | 'checking'>('checking');
   const importRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     navigator.storage?.persisted?.().then(setPersisted, () => setPersisted(null));
+    offlineStatus().then(setOffline);
   }, []);
 
   const checkKey = async () => {
@@ -258,6 +262,17 @@ export function SettingsView() {
 
         <section class="notice">
           <div class="notice-title">
+            <Icon name="phone" size={16} />
+            Praca bez internetu
+          </div>
+          <p style={{ margin: 0 }} role="status" aria-label="Praca bez internetu">
+            {offlineText(offline)}
+          </p>
+          <p style={{ margin: 0 }}>Bez internetu nie działa tylko analiza AI i pobieranie nowej wersji.</p>
+        </section>
+
+        <section class="notice">
+          <div class="notice-title">
             <Icon name="info" size={16} />
             Prywatność i kopie
           </div>
@@ -276,6 +291,13 @@ export function SettingsView() {
       </div>
     </>
   );
+}
+
+function offlineText(s: OfflineStatus | null | 'checking'): string {
+  if (s === 'checking') return 'Sprawdzam pliki aplikacji…';
+  if (s && s.cached === s.total) return `Gotowa: aplikacja jest zapisana na telefonie (${s.total} z ${s.total} plików).`;
+  if (s) return `Niegotowa: zapisano ${s.cached} z ${s.total} plików. Otwórz Ustawienia jeszcze raz z internetem.`;
+  return 'Niegotowa: zamknij aplikację i otwórz ją ponownie z internetem.';
 }
 
 function StatusLine({ status }: { status: NonNullable<Status> }) {
