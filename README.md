@@ -169,6 +169,7 @@ src/
     history.ts         statystyki do historii
     backup.ts          eksport i import kopii
     offline.ts         pliki aplikacji zapisane na telefonie (używa ich sw.ts)
+    fileBackup.ts      druga kopia plików aplikacji w IndexedDB
     pwa.ts             rejestracja service workera i nowe wersje
 tests/                 testy jednostkowe
 e2e/                   testy Playwright
