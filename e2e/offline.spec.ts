@@ -28,6 +28,19 @@ test('starts without internet, keeps counters and says whether it is ready', asy
   expect(external).toEqual([]);
 });
 
+test('starts without internet even when the browser has emptied the cache', async ({ page, context }) => {
+  await page.goto('./');
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await page.goto('./#/settings');
+  await expect(page.getByRole('status', { name: 'Praca bez internetu' })).toContainText('Gotowa');
+  await page.evaluate(async () => {
+    for (const name of await caches.keys()) await caches.delete(name);
+  });
+  await context.setOffline(true);
+  await page.goto('./?x');
+  await expect(page.getByRole('heading', { name: 'Dziś' })).toBeVisible();
+});
+
 test('without saved files shows a Polish message, and works again after one visit online', async ({ page, context }) => {
   await page.goto('./');
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
@@ -35,6 +48,15 @@ test('without saved files shows a Polish message, and works again after one visi
   await expect(page.getByRole('status', { name: 'Praca bez internetu' })).toContainText('Gotowa');
   await page.evaluate(async () => {
     for (const name of await caches.keys()) await caches.delete(name);
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open('caloreo-files');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const tx = open.result.transaction('files', 'readwrite');
+        tx.objectStore('files').clear();
+        tx.oncomplete = () => (open.result.close(), resolve());
+      };
+    });
   });
   await context.setOffline(true);
   await page.goto('./?x');

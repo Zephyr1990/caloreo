@@ -1,10 +1,13 @@
+import type { FileBackup } from './fileBackup';
+
 /**
  * The part of the service worker that keeps the app working without internet. No service worker
  * globals here, so it can be tested in Node.
  *
- * Every build has its own cache. A file missing from it is looked up in the other builds' caches,
- * then on the network, and a cache with gaps is filled in again while online. Older caches are
- * removed only after the new build has actually started once.
+ * Every build has its own cache and, once it has started, a second copy in IndexedDB, because
+ * Safari was seen with the service worker running but its cache empty. A missing file is looked up
+ * in that copy, in the other builds' caches and then on the network; gaps are filled in again.
+ * Older builds are removed only after the new one has actually started once.
  */
 
 export interface PrecacheEntry {
@@ -47,6 +50,7 @@ export class OfflineFiles {
     private readonly scope: string,
     private readonly caches: CacheStorage,
     private readonly fetcher: Fetcher,
+    private readonly backup: FileBackup,
   ) {
     const byUrl = new Map(entries.map((e) => [new URL(e.url, scope).href, e.revision]));
     this.urls = [...byUrl.keys()];
@@ -57,7 +61,8 @@ export class OfflineFiles {
 
   /** Saves all files of this build. Throws when any is missing, so a partial build never takes over. */
   async install(): Promise<void> {
-    const older = (await this.caches.keys()).filter((n) => n !== this.cacheName && isAppCache(n));
+    const names = [...(await this.caches.keys()).filter(isAppCache), ...(await this.backup.builds().catch(() => []))];
+    const older = [...new Set(names)].filter((n) => n !== this.cacheName);
     const cache = await this.caches.open(this.cacheName);
     await this.fill(this.urls);
     await cache.put(new URL(OLDER, this.scope).href, new Response(JSON.stringify(older)));
@@ -78,31 +83,41 @@ export class OfflineFiles {
     return (await this.find(request.url)) ?? this.fetcher(request);
   }
 
+  /** A file counts as saved when it is in the cache or in the second copy: either is enough to start. */
   async status(): Promise<OfflineStatus> {
-    return { total: this.urls.length, cached: this.urls.length - (await this.missing()).length };
+    const [cached, copied] = await Promise.all([this.inCache(), this.inBackup()]);
+    return { total: this.urls.length, cached: this.urls.filter((u) => cached.has(u) || copied.has(u)).length };
   }
 
-  /** Downloads files that disappeared from this build's cache. Does nothing when there are none. */
+  /** Fills in files missing from the cache or from the second copy. Does nothing when there are none. */
   async repair(): Promise<OfflineStatus> {
-    const missing = await this.missing();
-    if (missing.length) await this.fill(missing).catch(() => undefined);
+    const [cached, copied] = await Promise.all([this.inCache(), this.inBackup()]);
+    await this.fill(this.urls.filter((u) => !cached.has(u))).catch(() => undefined);
+    await Promise.allSettled(
+      this.urls.filter((u) => !copied.has(u)).map(async (u) => this.backup.put(this.cacheName, u, await this.load(u))),
+    );
     return this.status();
   }
 
   /** Removes caches older than this build. Call only once a page of this build is running. */
   async removeOlder(): Promise<void> {
-    if ((await this.missing()).length) return;
+    const { total, cached } = await this.status();
+    if (cached < total) return;
     const cache = await this.caches.open(this.cacheName);
     const record = await cache.match(new URL(OLDER, this.scope).href);
     if (!record) return;
     const older = (await record.json()) as string[];
-    await Promise.all(older.filter((n) => n !== this.cacheName).map((n) => this.caches.delete(n)));
+    await Promise.all(older.map((n) => this.caches.delete(n)));
+    await Promise.allSettled(older.map((n) => this.backup.delete(n)));
   }
 
-  private async missing(): Promise<string[]> {
+  private async inCache(): Promise<Set<string>> {
     const cache = await this.caches.open(this.cacheName);
-    const saved = new Set((await cache.keys()).map((r) => r.url));
-    return this.urls.filter((u) => !saved.has(u));
+    return new Set((await cache.keys()).map((r) => r.url));
+  }
+
+  private async inBackup(): Promise<Set<string>> {
+    return new Set(await this.backup.urls(this.cacheName).catch(() => []));
   }
 
   private async fill(urls: readonly string[]): Promise<void> {
@@ -115,7 +130,7 @@ export class OfflineFiles {
   }
 
   private async load(url: string): Promise<Response> {
-    const saved = this.hashed.has(url) ? await this.find(url) : undefined;
+    const saved = this.hashed.has(url) ? await this.find(url) : await this.own(url);
     if (saved) return saved;
     const response = await this.fetcher(new Request(url, { cache: 'reload' }));
     if (!response.ok) throw new Error(`${url}: ${response.status}`);
@@ -131,8 +146,13 @@ export class OfflineFiles {
     return used.every((u) => this.urls.includes(u));
   }
 
+  private async own(url: string): Promise<Response | undefined> {
+    const cached = await (await this.caches.open(this.cacheName)).match(url, { ignoreVary: true });
+    return cached ?? (await this.backup.get(this.cacheName, url).catch(() => undefined));
+  }
+
   private async find(url: string): Promise<Response | undefined> {
-    const own = await (await this.caches.open(this.cacheName)).match(url, { ignoreVary: true });
+    const own = await this.own(url);
     if (own) return own;
     const others = (await this.caches.keys()).filter((n) => n !== this.cacheName && isAppCache(n)).reverse();
     for (const name of others) {

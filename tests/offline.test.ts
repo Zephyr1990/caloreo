@@ -1,4 +1,6 @@
+import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { IdbFileBackup } from '../src/lib/fileBackup';
 import { OfflineFiles, type PrecacheEntry } from '../src/lib/offline';
 
 const SCOPE = 'https://example.com/caloreo/';
@@ -45,6 +47,7 @@ let caches: FakeCaches;
 let server: Record<string, string>;
 let online: boolean;
 let requested: string[];
+let backup: IdbFileBackup;
 
 const deploy = (build: string) => {
   server = { 'index.html': page(build), [`assets/index-${build}.js`]: `code ${build}`, 'assets/shared-1.js': 'shared' };
@@ -55,10 +58,12 @@ const build = (name: string) =>
     if (!online) throw new TypeError('Load failed');
     const body = server[request.url.slice(SCOPE.length) || 'index.html'];
     return body === undefined ? new Response('', { status: 404 }) : new Response(body);
-  });
+  }, backup);
 const text = async (r: Promise<Response>) => (await r).text();
 
-beforeEach(() => {
+beforeEach(async () => {
+  await backup?.destroy();
+  backup = new IdbFileBackup();
   caches = new FakeCaches();
   requested = [];
   online = true;
@@ -111,6 +116,28 @@ describe('OfflineFiles', () => {
     await a.install();
     await a.removeOlder();
     expect(await caches.keys()).toEqual([a.cacheName]);
+  });
+
+  it('starts from the second copy when the browser empties the cache, and removes old copies', async () => {
+    const a = build('a');
+    await a.install();
+    await a.repair();
+    for (const cache of caches.all.values()) cache.files.clear();
+    online = false;
+    const response = await a.page(new Request(SCOPE));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(page('a'));
+    expect(await text(a.file(new Request(at('assets/index-a.js'))))).toBe('code a');
+    expect(await a.status()).toEqual({ total: 3, cached: 3 });
+
+    online = true;
+    deploy('b');
+    const b = build('b');
+    await b.install();
+    await b.repair();
+    await b.removeOlder();
+    expect(await backup.builds()).toEqual([b.cacheName]);
+    expect(await caches.keys()).toEqual([b.cacheName]);
   });
 
   it('shows its own page, not a browser error, when nothing is saved, and repairs itself online', async () => {

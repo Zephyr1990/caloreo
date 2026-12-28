@@ -1,3 +1,4 @@
+import { IdbFileBackup } from './lib/fileBackup';
 import { OfflineFiles, type PrecacheEntry } from './lib/offline';
 
 /** Only what is used here; TypeScript's "webworker" types clash with the DOM ones. */
@@ -23,7 +24,7 @@ interface Worker {
 declare const self: Worker;
 
 const scope = self.registration.scope;
-const files = new OfflineFiles(self.__WB_MANIFEST, scope, caches, (r) => fetch(r));
+const files = new OfflineFiles(self.__WB_MANIFEST, scope, caches, (r) => fetch(r), new IdbFileBackup());
 
 self.addEventListener('install', (e) => e.waitUntil(files.install().then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
