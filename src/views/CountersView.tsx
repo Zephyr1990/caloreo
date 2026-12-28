@@ -133,8 +133,10 @@ function CountersList({ data }: { data: CounterData }) {
   const [lastTap, setLastTap] = useState<LastTap | null>(null);
 
   const tap = async (counter: Counter, map: EntryMap) => {
-    const before = map.get(today);
-    const after = tapEntry(counter.id, before, today, timeOf(new Date()));
+    const now = new Date();
+    const date = todayKey(now);
+    const before = map.get(date);
+    const after = tapEntry(counter.id, before, date, timeOf(now));
     await saveCounterData({ entries: [after] });
     setLastTap({ counter, before, after });
   };
@@ -291,7 +293,9 @@ function limitPeriodText(period: CounterLimit['period']): string {
 function DayEntry({ data, date: routeDate }: { data: CounterData; date: string | null }) {
   const today = todayKey();
   const yesterday = addDays(today, -1);
-  const date = routeDate && routeDate <= today ? routeDate : yesterday;
+  // Without a day in the address: yesterday as of opening, so midnight does not swap the day being filled in.
+  const [openedFor] = useState(yesterday);
+  const date = routeDate && routeDate <= today ? routeDate : openedFor;
   const counters = data.counters.filter((c) => !c.archived && c.since <= date);
   const existing = (id: string) => data.entries.find((e) => e.id === entryId(id, date));
   const initial = () => Object.fromEntries(counters.map((c) => [c.id, valueText(existing(c.id)?.value ?? 0)]));
