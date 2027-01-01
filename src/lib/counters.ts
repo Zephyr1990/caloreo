@@ -108,6 +108,20 @@ export function startValueIn(counter: Counter, year: number): number {
   return counter.start && yearOf(counter.start.date) === year ? counter.start.value : 0;
 }
 
+/**
+ * The start value, when a range covers all the days it stands for (1 January to its date).
+ * It has no split into days, so a range with only some of them leaves it out.
+ */
+export function startValueFor(counter: Counter, from: string, to: string): number {
+  const start = counter.start;
+  return start && from <= yearStart(yearOf(start.date)) && to >= start.date ? start.value : 0;
+}
+
+/** Total of a range up to today, with the start value when the range covers it. */
+export function rangeTotal(counter: Counter, map: EntryMap, from: string, to: string, today: string): number {
+  return sumRange(map, from, minKey(to, today)) + startValueFor(counter, from, to);
+}
+
 /** Year total up to today, with the start value carried over from before tracking. */
 export function yearTotal(counter: Counter, map: EntryMap, year: number, today: string): number {
   return sumRange(map, yearStart(year), minKey(yearEnd(year), today)) + startValueIn(counter, year);
@@ -214,13 +228,12 @@ export interface RangeStats {
 }
 
 /**
- * Totals and averages for a range. A year range includes the start value; then the average
- * spreads the whole total over the days from 1 January, since the start value has no days.
+ * Totals and averages for a range. With a start value in it, the average spreads the whole
+ * total over all days of the range, since the start value has no days.
  */
 export function rangeStats(counter: Counter, map: EntryMap, from: string, to: string, today: string): RangeStats {
   const last = minKey(to, lastCountedDay(map, today));
-  const isYear = from === yearStart(yearOf(from)) && to === yearEnd(yearOf(from));
-  const startValue = isYear ? startValueIn(counter, yearOf(from)) : 0;
+  const startValue = startValueFor(counter, from, to);
   const daily = sumRange(map, from, last);
   const filled = filledDays(map, from, last);
   const total = daily + startValue;

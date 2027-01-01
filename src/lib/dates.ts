@@ -77,6 +77,14 @@ export function shortDate(key: string): string {
   return `${d.getDate()}.${pad(d.getMonth() + 1)}`;
 }
 
+/** "01.01 do 31.12.2026", "15.11.2026 do 10.01.2027" or "31.12.2026" */
+export function rangeText(from: string, to: string): string {
+  const [y, m, d] = from.split('-');
+  const [ty, tm, td] = to.split('-');
+  const end = `${td}.${tm}.${ty}`;
+  return from === to ? end : `${d}.${m}${y === ty ? '' : `.${y}`} do ${end}`;
+}
+
 /** "Wt" */
 export function weekdayShort(key: string): string {
   return WEEKDAYS_SHORT[parseDateKey(key).getDay()];

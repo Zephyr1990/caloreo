@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
-import { CORS, mockAnthropic, seedMeals, useApiKey } from './helpers';
+import { expect } from '@playwright/test';
+import { CORS, mockAnthropic, seedMeals, useApiKey, test } from './helpers';
 
 test('saves the key, checks it and changes the model and goal', async ({ page }) => {
   let checked = '';

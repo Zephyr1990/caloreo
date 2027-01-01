@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { dateKey, seedActivity, seedMeals, useBody } from './helpers';
+import { expect } from '@playwright/test';
+import { dateKey, seedActivity, seedMeals, useBody, test } from './helpers';
 
 test('a too fast plan gets two proposals; accepting one sets the daily goal', async ({ page }) => {
   await page.goto('./#/weight');

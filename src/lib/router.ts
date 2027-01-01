@@ -15,7 +15,7 @@ export type Route =
   | { name: 'counterHistory'; id: string }
   | { name: 'counterEdit'; id: string | null }
   | { name: 'counterEntry'; date: string | null }
-  | { name: 'settings' };
+  | { name: 'settings'; section?: 'counters' };
 
 export function parseHash(hash: string): Route {
   const path = hash.replace(/^#/, '') || '/';
@@ -36,7 +36,7 @@ export function parseHash(hash: string): Route {
     case 'frequent':
       return { name: 'frequent' };
     case 'settings':
-      return { name: 'settings' };
+      return parts[1] === 'counters' ? { name: 'settings', section: 'counters' } : { name: 'settings' };
     case 'products':
       return { name: 'products' };
     case 'counters':
@@ -64,6 +64,7 @@ export const hrefs = {
   weightPlan: () => '#/weight/plan',
   frequent: () => '#/frequent',
   settings: () => '#/settings',
+  settingsCounters: () => '#/settings/counters',
   products: () => '#/products',
   counters: () => '#/counters',
   counter: (id: string) => `#/counters/${encodeURIComponent(id)}`,

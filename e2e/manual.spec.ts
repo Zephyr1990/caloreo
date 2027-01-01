@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './helpers';
 
 test('adds a meal by hand and shows it on the day screen', async ({ page }) => {
   await page.goto('./');

@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { seedMeals } from './helpers';
+import { expect } from '@playwright/test';
+import { seedMeals, test } from './helpers';
 
 test('shows daily totals, the average and lets you open a day', async ({ page }) => {
   await page.goto('./');

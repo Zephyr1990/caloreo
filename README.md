@@ -106,6 +106,7 @@ Zdjęcia są pomniejszane do 1568 px przed wysłaniem. Opis bez zdjęcia kosztuj
 
 - Wpis to wartość licznika dla dnia. Zapisane 0 oznacza „uzupełniony, nic”, a brak wpisu oznacza „nie uzupełniony”.
 - Suma roku = wpisy dzienne z danego roku + stan na start, jeśli jego data jest w tym roku. Stan na start nie ma podziału na dni, więc nie wchodzi do średnich wg dnia tygodnia ani do miesięcy.
+- Domyślnie lista liczy od 1 stycznia bieżącego roku. W Ustawieniach (sekcja „Liczniki”) można wybrać dowolny zakres dat, np. cały poprzedni rok albo stan na wybrany dzień. Zakres zostaje do zmiany, a „+1” zawsze dodaje do dziś. Stan na start wchodzi do sumy tylko wtedy, gdy zakres obejmuje wszystkie dni od 1 stycznia do jego daty.
 - Średnia na dzień = suma wpisów ÷ liczba uzupełnionych dni. Ze stanem na start średnia roku dzieli całą sumę przez dni od 1 stycznia. Tydzień to 7 dni, miesiąc to 30,4 dnia.
 - Ostatni liczony dzień to dziś, gdy ma już wpis, a w przeciwnym razie wczoraj.
 - Prognoza „tempo roku” = suma + (suma ÷ dni od początku liczenia) × dni do końca roku. „Tempo 30 dni” używa średniej z uzupełnionych dni ostatnich 30 dni. Przy mniej niż 14 dniach danych aplikacja pokazuje „za mało danych”.

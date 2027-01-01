@@ -7,6 +7,7 @@ import { clearAllData } from '../lib/db';
 import { formatNumber } from '../lib/nutrition';
 import type { OfflineStatus } from '../lib/offline';
 import { offlineStatus } from '../lib/pwa';
+import { isDateKey, rangeText, todayKey } from '../lib/dates';
 import { hrefs } from '../lib/router';
 import { saveGoalsBeforeChange, useGoal } from '../lib/usePlan';
 import { MODELS, settings, updateSettings } from '../lib/settings';
@@ -31,7 +32,7 @@ function isStandalone(): boolean {
   return window.matchMedia?.('(display-mode: standalone)').matches || nav.standalone === true;
 }
 
-export function SettingsView() {
+export function SettingsView({ section }: { section?: 'counters' }) {
   const s = settings.value;
   const { status } = useGoal();
   const goalSource = body.value.goalSource;
@@ -40,12 +41,16 @@ export function SettingsView() {
   const [dataStatus, setDataStatus] = useState<Status>(null);
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [offline, setOffline] = useState<OfflineStatus | null | 'checking'>('checking');
+  const countersRef = useRef<HTMLHeadingElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     navigator.storage?.persisted?.().then(setPersisted, () => setPersisted(null));
     offlineStatus().then(setOffline);
   }, []);
+  useEffect(() => {
+    if (section === 'counters') countersRef.current?.scrollIntoView();
+  }, [section]);
 
   const checkKey = async () => {
     setKeyStatus({ kind: 'busy', text: 'Sprawdzam…' });
@@ -234,6 +239,11 @@ export function SettingsView() {
           )}
         </section>
 
+        <h2 class="section-label" ref={countersRef}>
+          Liczniki
+        </h2>
+        <CountersRange />
+
         <h2 class="section-label">Dane</h2>
         <section class="card" style={{ padding: '4px 14px', gap: 0 }}>
           <button type="button" class="list-btn" onClick={doExport}>
@@ -290,6 +300,70 @@ export function SettingsView() {
         <TabBar active="settings" />
       </div>
     </>
+  );
+}
+
+const radioStyle = { width: '20px', height: '20px', margin: 0, accentColor: 'var(--accent)' };
+
+/** Which days the counters add up: the current year, or any days chosen here. */
+function CountersRange() {
+  const saved = settings.value.countersRange;
+  const year = Number(todayKey().slice(0, 4));
+  const lastYear = { from: `${year - 1}-01-01`, to: `${year - 1}-12-31` };
+  // What is in the fields; saved only when it makes a valid range.
+  const [draft, setDraft] = useState(saved ?? lastYear);
+  const valid = isDateKey(draft.from) && isDateKey(draft.to) && draft.from <= draft.to;
+  const change = (next: typeof draft) => {
+    setDraft(next);
+    updateSettings({ countersRange: isDateKey(next.from) && isDateKey(next.to) && next.from <= next.to ? next : saved });
+  };
+
+  return (
+    <section class="card">
+      <fieldset style={{ border: 'none', margin: 0, padding: 0 }} class="stack">
+        <legend style={{ fontSize: '15px', fontWeight: 600, padding: 0, marginBottom: '6px' }}>Liczniki pokazują sumę</legend>
+        <label class="row" style={{ minHeight: '52px', gap: '12px' }}>
+          <input type="radio" name="counters-range" checked={saved === null} onChange={() => updateSettings({ countersRange: null })} style={radioStyle} />
+          <span class="stack" style={{ gap: 0 }}>
+            <span style={{ fontSize: '15px', fontWeight: 600 }}>Bieżący rok</span>
+            <span class="small" style={{ color: 'var(--ink-secondary)' }}>
+              Od 1 stycznia {year} do dziś (domyślnie)
+            </span>
+          </span>
+        </label>
+        <label class="row" style={{ minHeight: '52px', gap: '12px' }}>
+          <input type="radio" name="counters-range" checked={saved !== null} onChange={() => change(valid ? draft : lastYear)} style={radioStyle} />
+          <span class="stack" style={{ gap: 0 }}>
+            <span style={{ fontSize: '15px', fontWeight: 600 }}>Wybrany zakres dat</span>
+            <span class="small" style={{ color: 'var(--ink-secondary)' }}>
+              {saved ? rangeText(saved.from, saved.to) : 'Np. cały poprzedni rok albo stan na wybrany dzień'}
+            </span>
+          </span>
+        </label>
+      </fieldset>
+      {saved && (
+        <>
+          <div class="grid-2">
+            <label class="field">
+              <span style={{ fontSize: '15px', fontWeight: 600 }}>Od dnia</span>
+              <input class="input" type="date" value={draft.from} onInput={(e) => change({ ...draft, from: e.currentTarget.value })} />
+            </label>
+            <label class="field">
+              <span style={{ fontSize: '15px', fontWeight: 600 }}>Do dnia</span>
+              <input class="input" type="date" value={draft.to} onInput={(e) => change({ ...draft, to: e.currentTarget.value })} />
+            </label>
+          </div>
+          {!valid && <StatusLine status={{ kind: 'error', text: 'Podaj obie daty, „Od dnia” nie później niż „Do dnia”. Na razie działa poprzedni zakres.' }} />}
+          <button type="button" class="btn btn-outline btn-small" style={{ alignSelf: 'flex-start' }} onClick={() => change(lastYear)}>
+            Cały {year - 1}
+          </button>
+          <div class="small muted">Stan licznika na konkretny dzień: ustaw „Od dnia” na 1 stycznia, a „Do dnia” na ten dzień.</div>
+          <a class="small" href={hrefs.counters()}>
+            Pokaż liczniki
+          </a>
+        </>
+      )}
+    </section>
   );
 }
 

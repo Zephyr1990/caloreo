@@ -39,7 +39,7 @@ function Screen() {
     case 'frequent':
       return <FrequentView />;
     case 'settings':
-      return <SettingsView />;
+      return <SettingsView section={r.section} />;
     case 'products':
       return <ProductsView />;
     case 'counters':

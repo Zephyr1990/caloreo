@@ -13,6 +13,7 @@ import {
   periodRange,
   projection,
   rangeStats,
+  rangeTotal,
   streak,
   tapEntry,
   valueEntry,
@@ -73,6 +74,20 @@ describe('totals and averages', () => {
     expect(m.total).toBe(3);
     expect(m.perDay).toBe(1);
     expect(m.weekdays[1]).toBe(2); // Tuesday 1.12
+  });
+
+  it('adds up any range, with the start value only when all its days are covered', () => {
+    const map = entryMap([entry('2026-01-01', 1), entry('2026-12-31', 2), entry('2027-01-01', 4)], 'c');
+    const today = '2027-01-02';
+    expect(rangeTotal(counter(), map, '2026-01-01', '2026-12-31', today)).toBe(3);
+    expect(rangeTotal(counter(), map, '2026-12-31', '2027-12-31', today)).toBe(6);
+    expect(rangeTotal(counter(), map, '2026-06-01', '2026-06-30', today)).toBe(0);
+
+    const c = counter({ start: { value: 100, date: '2026-11-30' } });
+    expect(rangeTotal(c, map, '2026-01-01', '2026-11-30', today)).toBe(101);
+    expect(rangeTotal(c, map, '2026-01-01', '2026-11-29', today)).toBe(1);
+    expect(rangeTotal(c, map, '2026-02-01', '2026-12-31', today)).toBe(2);
+    expect(rangeStats(c, map, '2026-02-01', '2026-12-31', today).startValue).toBe(0);
   });
 
   it('sums months and gives levels for the calendar', () => {
