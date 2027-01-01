@@ -1,4 +1,14 @@
-import type { Page, Route } from '@playwright/test';
+import { test as base, type Page, type Route } from '@playwright/test';
+
+/** The tests' "today": mid-month and far from New Year, so results do not depend on the day they run. */
+export const NOW = new Date('2026-10-14T12:00:00+02:00');
+
+export const test = base.extend({
+  page: async ({ page }, use) => {
+    await page.clock.setSystemTime(NOW);
+    await use(page);
+  },
+});
 
 export const CORS = {
   'access-control-allow-origin': '*',
@@ -102,7 +112,7 @@ export async function putRecords(page: Page, store: Store, records: unknown[]): 
 }
 
 /** Local date key for "n days ago", computed like the app does. */
-export function dateKey(daysAgo: number, now = new Date()): string {
+export function dateKey(daysAgo: number, now = NOW): string {
   const d = new Date(now);
   d.setDate(d.getDate() - daysAgo);
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -161,7 +171,7 @@ export async function seedActivity(page: Page, days: { daysAgo: number; activeKc
 /** Stores a profile (36-year-old man, 183 cm, high activity) and optionally a plan, before the app loads. */
 export async function useBody(page: Page, plan?: { startDaysAgo: number; startWeight: number; targetWeight: number; targetInDays: number }) {
   const body = {
-    profile: { sex: 'male', birthYear: new Date().getFullYear() - 36, heightCm: 183, activity: 'high' },
+    profile: { sex: 'male', birthYear: NOW.getFullYear() - 36, heightCm: 183, activity: 'high' },
     plan: plan
       ? {
           startDate: dateKey(plan.startDaysAgo),

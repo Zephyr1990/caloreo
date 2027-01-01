@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals';
+import { isDateKey } from './dates';
 
 export const MODELS = [
   { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', hint: 'Najtańszy i szybki (domyślny)' },
@@ -8,6 +9,12 @@ export const MODELS = [
 
 export type ModelId = (typeof MODELS)[number]['id'];
 
+/** First and last day, inclusive. */
+export interface DateRange {
+  from: string;
+  to: string;
+}
+
 export interface Settings {
   apiKey: string;
   model: ModelId;
@@ -15,6 +22,8 @@ export interface Settings {
   dailyGoal: number;
   /** Keys of frequent-food suggestions the user hid. */
   hiddenFrequent: string[];
+  /** Days the counters add up; null: the current year from 1 January. */
+  countersRange: DateRange | null;
 }
 
 /**
@@ -28,6 +37,7 @@ export const DEFAULT_SETTINGS: Settings = {
   model: 'claude-haiku-5-5',
   dailyGoal: DEFAULT_GOAL,
   hiddenFrequent: [],
+  countersRange: null,
 };
 
 const MAX_HIDDEN = 500;
@@ -46,6 +56,11 @@ export function parseSettings(raw: unknown): Settings {
     if (Array.isArray(r.hiddenFrequent)) {
       const keys = r.hiddenFrequent.filter((k): k is string => typeof k === 'string' && k !== '');
       s.hiddenFrequent = [...new Set(keys)].slice(-MAX_HIDDEN);
+    }
+    const range = r.countersRange as Partial<DateRange> | null | undefined;
+    if (range && typeof range.from === 'string' && typeof range.to === 'string') {
+      const { from, to } = range;
+      if (isDateKey(from) && isDateKey(to) && from <= to) s.countersRange = { from, to };
     }
   }
   return s;

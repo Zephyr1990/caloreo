@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { analysisMessage, CORS, mockAnthropic, useApiKey } from './helpers';
+import { expect, type Page } from '@playwright/test';
+import { analysisMessage, CORS, mockAnthropic, useApiKey, test } from './helpers';
 
 /** Replaces the browser's speech recognizer with one that "hears" the given phrases. */
 async function fakeSpeech(page: Page, phrases: string[]) {

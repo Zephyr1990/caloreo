@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { analysisMessage, CORS, mockAnthropic, seedMeals, useApiKey } from './helpers';
+import { expect, type Page } from '@playwright/test';
+import { analysisMessage, CORS, mockAnthropic, seedMeals, useApiKey, test } from './helpers';
 
 // Quick add shows only what was eaten around the current time, so seeded meals use the page's clock.
 const nowInPage = (page: Page) => page.evaluate(() => new Date().toTimeString().slice(0, 5));

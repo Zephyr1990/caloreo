@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import { Icon } from '../components/Icon';
 import { parseNumber } from '../components/NumberField';
 import { TabBar } from '../components/TabBar';
@@ -25,6 +25,8 @@ import {
   monthTotals,
   projection,
   rangeStats,
+  rangeTotal,
+  startValueFor,
   streak,
   sumRange,
   tapEntry,
@@ -35,7 +37,7 @@ import {
   yearStart,
   type EntryMap,
 } from '../lib/counters';
-import { addDays, isDateKey, longDate, shortDate, timeOf, todayKey, weekdayShort } from '../lib/dates';
+import { addDays, isDateKey, longDate, rangeText, shortDate, timeOf, todayKey, weekdayShort } from '../lib/dates';
 import {
   allCounterData,
   countersVersion,
@@ -47,7 +49,7 @@ import {
 } from '../lib/db';
 import { newId } from '../lib/id';
 import { hrefs, navigate, type Route } from '../lib/router';
-import { settings } from '../lib/settings';
+import { settings, updateSettings } from '../lib/settings';
 import type { Counter, CounterEntry, CounterLimit } from '../lib/types';
 
 type CounterRoute = Extract<Route, { name: 'counters' | 'counter' | 'counterHistory' | 'counterEdit' | 'counterEntry' }>;
@@ -114,6 +116,7 @@ const unitText = (c: Counter) => c.unit || 'szt.';
 /* ---------- List ---------- */
 
 type ListRange = 'year' | 'month' | 'today';
+/** 'year' shows the days chosen in settings, when there are any. */
 const listRange = signal<ListRange>('year');
 
 interface LastTap {
@@ -127,6 +130,8 @@ function CountersList({ data }: { data: CounterData }) {
   const yesterday = addDays(today, -1);
   const year = yearOf(today);
   const range = listRange.value;
+  const chosen = settings.value.countersRange;
+  const showChosen = chosen !== null && range === 'year';
   const active = data.counters.filter((c) => !c.archived);
   const archived = data.counters.filter((c) => c.archived);
   const missing = countersMissing(active, data.entries, yesterday);
@@ -150,7 +155,8 @@ function CountersList({ data }: { data: CounterData }) {
   const value = (c: Counter, map: EntryMap) => {
     if (range === 'today') return map.get(today)?.value ?? 0;
     if (range === 'month') return sumRange(map, monthStart(today), today);
-    return sumRange(map, yearStart(year), today) + (c.start && yearOf(c.start.date) === year ? c.start.value : 0);
+    const { from, to } = chosen ?? { from: yearStart(year), to: yearEnd(year) };
+    return rangeTotal(c, map, from, to, today);
   };
 
   return (
@@ -167,7 +173,7 @@ function CountersList({ data }: { data: CounterData }) {
           <div class="segmented" role="group" aria-label="Zakres" style={{ alignSelf: 'flex-start' }}>
             {(
               [
-                ['year', `Rok ${year}`],
+                ['year', chosen ? 'Zakres' : `Rok ${year}`],
                 ['month', MONTHS[Number(today.slice(5, 7)) - 1]],
                 ['today', 'Dziś'],
               ] as const
@@ -177,6 +183,23 @@ function CountersList({ data }: { data: CounterData }) {
               </button>
             ))}
           </div>
+        )}
+
+        {active.length > 0 && showChosen && (
+          <section class="card" style={{ gap: '4px' }} aria-label="Wybrany zakres">
+            <span style={{ fontSize: '16px', fontWeight: 700 }}>{rangeText(chosen.from, chosen.to)}</span>
+            {(today < chosen.from || today > chosen.to) && (
+              <span class="small muted">Dziś jest poza tym zakresem: +1 zapisze się, ale nie zmieni tych sum.</span>
+            )}
+            <div class="row" style={{ gap: '20px' }}>
+              <button type="button" class="btn btn-ghost btn-small" style={{ paddingLeft: 0 }} onClick={() => updateSettings({ countersRange: null })}>
+                Wróć do roku {year}
+              </button>
+              <a class="btn btn-ghost btn-small" href={hrefs.settingsCounters()}>
+                Zmień zakres
+              </a>
+            </div>
+          </section>
         )}
 
         {missing.length > 0 && (
@@ -216,7 +239,7 @@ function CountersList({ data }: { data: CounterData }) {
               const meta = [
                 range !== 'today' && todayValue > 0 ? `dziś ${formatCount(todayValue, 1)}` : '',
                 limit ? `${limitPeriodText(limit.limit.period)} ${formatCount(limit.used, 1)} z ${formatCount(limit.limit.amount, 1)}` : '',
-                range === 'year' && p.year !== null ? `koniec roku: ok. ${formatCount(p.year)}` : '',
+                range === 'year' && !showChosen && p.year !== null ? `koniec roku: ok. ${formatCount(p.year)}` : '',
               ].filter(Boolean);
               return (
                 <div key={c.id} class="counter-row">
@@ -254,9 +277,15 @@ function CountersList({ data }: { data: CounterData }) {
 
         {active.length > 0 && (
           <div class="small muted" style={{ padding: '0 4px' }}>
-            {active.some((c) => c.start) ? 'Sumy roku zawierają stany na start. ' : ''}
-            +1 dodaje do dziś. Prognoza: tempo całego roku.{' '}
+            {!showChosen && active.some((c) => c.start) ? 'Sumy roku zawierają stany na start. ' : ''}
+            +1 dodaje do dziś. {showChosen ? '' : 'Prognoza: tempo całego roku. '}
             <a href={hrefs.counterEntry(yesterday)}>Wpis za inny dzień</a>
+            {!chosen && (
+              <>
+                {' · '}
+                <a href={hrefs.settingsCounters()}>Inny zakres dat</a>
+              </>
+            )}
           </div>
         )}
 
@@ -301,8 +330,8 @@ function DayEntry({ data, date: routeDate }: { data: CounterData; date: string |
   const initial = () => Object.fromEntries(counters.map((c) => [c.id, valueText(existing(c.id)?.value ?? 0)]));
   const [values, setValues] = useState<Record<string, string>>(initial);
   const [note, setNote] = useState(() => dayNote(data.days, date));
-  // A different day in the address starts from that day's saved values.
-  useEffect(() => {
+  // A different day in the address starts from that day's saved values (before anything can be typed).
+  useLayoutEffect(() => {
     setValues(initial());
     setNote(dayNote(data.days, date));
   }, [date]);
@@ -398,18 +427,35 @@ function valueText(n: number): string {
 
 /* ---------- Detail and statistics ---------- */
 
-type DetailRange = { kind: 'year'; year: number } | { kind: 'month' };
+const yearRange = (y: number) => ({ from: yearStart(y), to: yearEnd(y) });
+const minKey = (a: string, b: string) => (a < b ? a : b);
+
+type DetailRange = { kind: 'year'; year: number } | { kind: 'month' } | { kind: 'chosen' };
 
 function CounterDetail({ data, counter }: { data: CounterData; counter: Counter }) {
   const today = todayKey();
   const year = yearOf(today);
   const map = entryMap(data.entries, counter.id);
-  const [range, setRange] = useState<DetailRange>({ kind: 'year', year });
-  const years = [year, ...dataYears(counter, map).filter((y) => y < year)].slice(0, 3);
+  const chosen = settings.value.countersRange;
+  const [range, setRange] = useState<DetailRange>(chosen && listRange.value === 'year' ? { kind: 'chosen' } : { kind: 'year', year });
+  const years = [year, ...dataYears(counter, map).filter((y) => y < year)].slice(0, chosen ? 2 : 3);
   const monthIndex = Number(today.slice(5, 7)) - 1;
   const isCurrentYear = range.kind === 'year' && range.year === year;
-  const from = range.kind === 'month' ? monthStart(today) : yearStart(range.year);
-  const to = range.kind === 'month' ? monthEnd(today) : yearEnd(range.year);
+  const { from, to } =
+    range.kind === 'month'
+      ? { from: monthStart(today), to: monthEnd(today) }
+      : range.kind === 'chosen' && chosen
+        ? chosen
+        : yearRange(range.kind === 'year' ? range.year : year);
+  // Months are charted for ranges within one year.
+  const monthsYear = range.kind !== 'month' && yearOf(from) === yearOf(to) ? yearOf(from) : null;
+  const inRange: EntryMap = new Map([...map].filter(([d]) => d >= from && d <= to));
+  const monthOutside = (i: number) => {
+    const first = `${monthsYear}-${String(i + 1).padStart(2, '0')}-01`;
+    return first > minKey(to, today) || monthEnd(first) < from;
+  };
+  const startLeftOut =
+    counter.start !== null && from <= counter.start.date && to >= yearStart(yearOf(counter.start.date)) && startValueFor(counter, from, to) === 0;
   const stats = rangeStats(counter, map, from, to, today);
   const p = projection(counter, map, today);
   const limit = limitProgress(counter, map, today);
@@ -418,9 +464,11 @@ function CounterDetail({ data, counter }: { data: CounterData; counter: Counter 
   const heading =
     range.kind === 'month'
       ? `W ${MONTH_LOCATIVE[monthIndex]}, do ${Number(today.slice(8))}.`
-      : isCurrentYear
-        ? `W ${year}, do ${longDate(today).split(', ')[1]}`
-        : `W ${range.year}`;
+      : range.kind === 'chosen'
+        ? rangeText(from, to)
+        : isCurrentYear
+          ? `W ${year}, do ${longDate(today).split(', ')[1]}`
+          : `W ${range.year}`;
 
   return (
     <main class="screen">
@@ -434,6 +482,11 @@ function CounterDetail({ data, counter }: { data: CounterData; counter: Counter 
         }
       />
       <div class="segmented" role="group" aria-label="Zakres" style={{ alignSelf: 'flex-start' }}>
+        {chosen && (
+          <button type="button" aria-pressed={range.kind === 'chosen'} onClick={() => setRange({ kind: 'chosen' })}>
+            Zakres
+          </button>
+        )}
         <button type="button" aria-pressed={isCurrentYear} onClick={() => setRange({ kind: 'year', year })}>
           {year}
         </button>
@@ -465,6 +518,9 @@ function CounterDetail({ data, counter }: { data: CounterData; counter: Counter 
           <div class="small muted">
             W tym stan na start: {formatCount(stats.startValue, 1)} (do {shortDate(counter.start.date)}).
           </div>
+        )}
+        {startLeftOut && (
+          <div class="small muted">Bez stanu na start: nie ma podziału na dni, więc liczy się tylko w zakresie od 1 stycznia do jego daty.</div>
         )}
       </section>
 
@@ -516,7 +572,7 @@ function CounterDetail({ data, counter }: { data: CounterData; counter: Counter 
         </div>
         <div class="small muted">
           {stats.filled > 0 ? `Z ${stats.filled} uzupełnionych dni.` : 'Brak uzupełnionych dni w tym okresie.'}
-          {stats.startValue > 0 ? ' Stan na start rozłożony na dni od 1 stycznia.' : ''}
+          {stats.startValue > 0 ? ' Stan na start rozłożony na dni od początku okresu.' : ''}
         </div>
       </section>
 
@@ -525,11 +581,11 @@ function CounterDetail({ data, counter }: { data: CounterData; counter: Counter 
         <Bars values={stats.weekdays} labels={WEEKDAYS_MON} color={counter.color} decimals />
       </section>
 
-      {range.kind === 'year' && (
-        <section class="card" style={{ gap: '10px' }} aria-label={`Miesiące ${range.year}`}>
-          <div class="label">Miesiące {range.year}</div>
+      {monthsYear !== null && (
+        <section class="card" style={{ gap: '10px' }} aria-label={`Miesiące ${monthsYear}`}>
+          <div class="label">Miesiące {monthsYear}</div>
           <Bars
-            values={monthTotals(map, range.year).map((v, i) => (range.year === year && i > monthIndex ? null : v))}
+            values={monthTotals(inRange, monthsYear).map((v, i) => (monthOutside(i) ? null : v))}
             labels={MONTHS.map((m) => m.charAt(0))}
             color={counter.color}
           />
@@ -538,7 +594,7 @@ function CounterDetail({ data, counter }: { data: CounterData; counter: Counter 
 
       {isCurrentYear && <Insights counter={counter} map={map} today={today} />}
 
-      <a class="list-btn card" style={{ textDecoration: 'none', padding: '4px 14px' }} href={hrefs.counterHistory(counter.id)}>
+      <a class="list-btn card" style={{ textDecoration: 'none', padding: '4px 14px', flexDirection: 'row' }} href={hrefs.counterHistory(counter.id)}>
         <Icon name="chart" size={20} />
         <span style={{ flex: 1 }}>Historia wpisów</span>
         {missingDays(counter, map, today, 99).length > 0 && (

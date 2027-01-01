@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { seedActivity, seedMeals, useBody } from './helpers';
+import { expect } from '@playwright/test';
+import { seedActivity, seedMeals, useBody, test } from './helpers';
 
 // Profile from the helpers: 36-year-old man, 80 kg, 183 cm. Base burn 1768,75 × 1,2 = 2122,5 kcal.
 // Plan: 80 → 74 kg in 70 days, i.e. 6 × 7700 / 70 = 660 kcal of deficit a day.

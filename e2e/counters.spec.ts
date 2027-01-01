@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
-import { CORS, dateKey as dayKey, mockAnthropic, useApiKey } from './helpers';
+import { expect } from '@playwright/test';
+import { CORS, dateKey as dayKey, mockAnthropic, useApiKey, test } from './helpers';
 
 test('creates a counter, counts with +1, fills in yesterday and fixes a missing day', async ({ page }) => {
   await page.goto('./#/counters');
